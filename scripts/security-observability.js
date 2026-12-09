@@ -205,8 +205,10 @@ function staticScan() {
 }
 
 function npmAudit(extra) {
-  const commandLine = ["npm", "audit", "--json", ...extra].join(" ");
-  const result = spawnSync(commandLine, { cwd: root, encoding: "utf8", shell: true });
+  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  const args = ["audit", "--json", ...extra];
+  const commandLine = [npm, ...args].join(" ");
+  const result = spawnSync(npm, args, { cwd: root, encoding: "utf8" });
   const stdout = result.stdout || "";
   const start = stdout.indexOf("{");
   if (start < 0) {

@@ -4,7 +4,7 @@ import { InputError } from "./errors.js";
 
 const DECIMAL = /^(0|[1-9][0-9]*)$/;
 
-export function parseFieldElement(value, label) {
+export function parseFieldElement(value, label = "value") {
   if (typeof value !== "string" || !DECIMAL.test(value)) {
     throw new InputError(`${label} は10進文字列である必要があります`);
   }

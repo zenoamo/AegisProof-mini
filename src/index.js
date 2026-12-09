@@ -9,6 +9,7 @@ export {
   VERSION,
 } from "./constants.js";
 export { AuthenticityError, InputError, IntegrityError, ProofError } from "./errors.js";
+export { isCanonicalFieldString, parseFieldElement } from "./field.js";
 export { poseidonCommitment } from "./commitment.js";
 export { checkIntegrity } from "./integrity/check.js";
 export { artifactDigest } from "./integrity/hash.js";

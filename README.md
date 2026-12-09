@@ -23,7 +23,7 @@ AegisProof-mini is an experimental reference implementation for reproducible Gro
 | Sepolia | chain ID `11155111` 上の experimental integration。Core protocol ではない |
 | AegisProof v2 | このリポジトリは v2 の本番 Frozen Core を含まない。v2 の 30 個の無名信号は mini の検証器が拒否する |
 | 証明基盤 | このリポジトリの中の FrozenCore。mini 0.2.0 の 5 信号と、実験用 30 信号は別回路・別鍵である |
-| 位置づけ | experimental / development reference。production の保証はない。0.2.0、`frozencore/`、`experimental/local-tee/`、5 信号のローカル契約は作業ツリーにあり、コミット `90df4d2` には無い |
+| 位置づけ | experimental / development reference。production の保証はない。世代ごとの位置づけは [docs/STATUS.md](docs/STATUS.md) を参照 |
 
 文書の入口は [docs/README.md](docs/README.md) です。セキュリティ上の報告は [SECURITY.md](SECURITY.md)、参加方法は [CONTRIBUTING.md](CONTRIBUTING.md) です。
 

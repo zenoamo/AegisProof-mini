@@ -4,6 +4,7 @@ AegisProof-mini の文書の入口です。実装は experimental / development 
 
 | 文書 | 内容 |
 | --- | --- |
+| [Status](STATUS.md) | 世代ごとの位置づけと正本の見分け方 |
 | [Architecture](ARCHITECTURE.md) | 証明、SHA-256、ML-DSA-87、Sepolia の境界 |
 | [Threat model](THREAT_MODEL.md) | 検査が止めるものと、残るリスク |
 | [Reproducibility](REPRODUCIBILITY.md) | バージョン、制約数、成果物ハッシュ、ビルドとセレモニーの違い |

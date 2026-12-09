@@ -89,3 +89,4 @@ console.log(`tampered commitment verifies: ${tamperOk}`);
 
 if (!ok || tamperOk) process.exit(1);
 console.log("zero-knowledge learning: OK (data and weights never revealed)");
+process.exit(0);

@@ -24,3 +24,10 @@ test("field parser rejects non-canonical and out-of-range values", () => {
   assert.throws(() => parseFieldElement(outOfRange), InputError);
   assert.equal(isCanonicalFieldString(outOfRange), false);
 });
+
+test("errors preserve their cause", () => {
+  const cause = new Error("root");
+  const error = new InputError("wrapped", { cause });
+  assert.equal(error.cause, cause);
+  assert.equal(error.code, "INPUT");
+});

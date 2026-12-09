@@ -41,3 +41,23 @@ verification. Build artifacts land in `build/` and are not committed.
 - Data and weights are private to the prover in this prototype;
   the leakage-free axis in full (secret-shared / encrypted training
   where no single party holds them) is future work.
+
+## v2: serious scale
+
+`circuit-v2.circom` / `learn-v2.mjs` scale the prototype up:
+
+- 64 private training samples, 128 private held-out test samples,
+  8 features
+- 16 epochs of fixed-point batch gradient descent on squared loss,
+  from zero weights fixed by the circuit
+- public signals: train/test/model Poseidon commitments and the
+  exact train/test correct counts — accuracy is proven, not claimed
+- inflating the public test accuracy by one fails verification
+
+```bash
+node experimental/zero-knowledge-learning/learn-v2.mjs
+```
+
+Reference run: 59,417 constraints, train 64/64, test 119/128.
+The development ceremony and proving take several minutes on a
+small CPU; build artifacts land in `build-v2/` and are not committed.

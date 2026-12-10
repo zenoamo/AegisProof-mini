@@ -20,6 +20,27 @@ const field = (v) => (((BigInt(v) % P) + P) % P).toString();
 const t0 = Date.now();
 const lap = (label) =>
   console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${label}`);
+// Per-phase bottleneck report: start/end wall time, duration, and
+// peak RSS sampled at phase end (resourceUsage maxrss is the
+// process peak so far, in KiB on Linux).
+const phases = [];
+async function phase(name, fn) {
+  const start = new Date();
+  const result = await fn();
+  const end = new Date();
+  const entry = {
+    name,
+    start: start.toISOString(),
+    end: end.toISOString(),
+    durationMs: end - start,
+    peakRssBytes: process.resourceUsage().maxrss * 1024,
+  };
+  phases.push(entry);
+  console.log(
+    `[phase] ${name}: ${(entry.durationMs / 1000).toFixed(1)}s ` +
+    `peakRSS ${(entry.peakRssBytes / 1048576).toFixed(0)}MiB`);
+  return result;
+}
 
 // Deterministic private data (seeded PRNG; in deployment the data
 // never leaves the prover and is not generated from a public seed).
@@ -105,6 +126,7 @@ console.log(`modelCommitment: ${modelCommitment}`);
 
 fs.mkdirSync(buildDir, { recursive: true });
 const circom = await ensureCircom();
+const compileStart = new Date();
 const compile = spawnSync(circom, [
   path.join(here, "circuit-v2.circom"), "--r1cs", "--wasm",
   "-l", path.join(root, "node_modules", "circomlib", "circuits"),
@@ -117,7 +139,14 @@ if (compile.status !== 0) {
 const r1cs = path.join(buildDir, "circuit-v2.r1cs");
 const wasm = path.join(buildDir, "circuit-v2_js", "circuit-v2.wasm");
 const info = await snarkjs.r1cs.info(r1cs);
-lap(`compiled: ${info.nConstraints} constraints`);
+phases.push({
+  name: "circuit compile",
+  start: compileStart.toISOString(),
+  end: new Date().toISOString(),
+  durationMs: Date.now() - compileStart.getTime(),
+  peakRssBytes: process.resourceUsage().maxrss * 1024,
+});
+lap(`compiled: ${info.nConstraints} constraints, ${info.nVars} wires`);
 
 const power = Math.floor(Math.log2(info.nConstraints)) + 1;
 const ptau0 = path.join(buildDir, "pot_0000.ptau");
@@ -158,13 +187,13 @@ if (cacheHit) {
   if (process.env.ZKL_FORCE_CEREMONY !== "1" && fs.existsSync(ptauFinal)) {
     lap("reusing existing pot_final.ptau");
   } else {
-    await snarkjs.powersOfTau.newAccumulator(curve, power, ptau0);
-    await snarkjs.powersOfTau.contribute(ptau0, ptau1, "zkl2-dev", "zkl2-dev-entropy");
-    await snarkjs.powersOfTau.preparePhase2(ptau1, ptauFinal);
+    await phase("ptau newAccumulator", () => snarkjs.powersOfTau.newAccumulator(curve, power, ptau0));
+    await phase("ptau contribute", () => snarkjs.powersOfTau.contribute(ptau0, ptau1, "zkl2-dev", "zkl2-dev-entropy"));
+    await phase("ptau preparePhase2", () => snarkjs.powersOfTau.preparePhase2(ptau1, ptauFinal));
     lap("powers of tau done");
   }
-  await snarkjs.zKey.newZKey(r1cs, ptauFinal, zkey0);
-  await snarkjs.zKey.contribute(zkey0, zkey, "zkl2-dev", "zkl2-dev-entropy-2");
+  await phase("zkey newZKey", () => snarkjs.zKey.newZKey(r1cs, ptauFinal, zkey0));
+  await phase("zkey contribute", () => snarkjs.zKey.contribute(zkey0, zkey, "zkl2-dev", "zkl2-dev-entropy-2"));
   vkey = await snarkjs.zKey.exportVerificationKey(zkey);
   fs.writeFileSync(vkeyPath, JSON.stringify(vkey));
   fs.writeFileSync(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
@@ -192,19 +221,36 @@ const input = {
   trainCorrect: trainCorrect.toString(),
   testCorrect: testCorrect.toString(),
 };
-const { proof, publicSignals } =
-  await snarkjs.groth16.fullProve(input, wasm, zkey);
+const wtnsPath = path.join(buildDir, "witness.wtns");
+await phase("witness generation", () =>
+  snarkjs.wtns.calculate(input, wasm, wtnsPath));
+const { proof, publicSignals } = await phase("proof generation", () =>
+  snarkjs.groth16.prove(zkey, wtnsPath));
 lap("proof generated");
 console.log(`publicSignals: [${publicSignals.join(", ")}]`);
 console.log(`proof size: ${JSON.stringify(proof).length} bytes (JSON)`);
 
-const ok = await snarkjs.groth16.verify(vkey, publicSignals, proof);
+const ok = await phase("proof verification", () =>
+  snarkjs.groth16.verify(vkey, publicSignals, proof));
 lap(`proof verifies: ${ok}`);
 const tampered = [...publicSignals];
 tampered[4] = (BigInt(tampered[4]) + 1n).toString();
 const tamperOk = await snarkjs.groth16.verify(vkey, tampered, proof);
 console.log(`inflated test accuracy verifies: ${tamperOk}`);
 
+const report = {
+  constraints: info.nConstraints,
+  wires: info.nVars,
+  publicInputs: info.nPubInputs,
+  privateInputs: info.nPrvInputs,
+  zkeyBytes: fs.existsSync(zkey) ? fs.statSync(zkey).size : null,
+  proofBytes: JSON.stringify(proof).length,
+  phases,
+};
+fs.writeFileSync(
+  path.join(buildDir, "timing-report.json"),
+  JSON.stringify(report, null, 2));
+console.log(`timing report: ${JSON.stringify(report)}`);
 if (!ok || tamperOk) process.exit(1);
 console.log("zero-knowledge learning v2: OK");
 process.exit(0);

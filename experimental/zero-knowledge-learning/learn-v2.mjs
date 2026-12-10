@@ -4,6 +4,7 @@
 // descent from zero weights, proven in one Groth16 proof.
 // Development ceremony only: single contributor, not production.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,14 +125,51 @@ const ptau1 = path.join(buildDir, "pot_0001.ptau");
 const ptauFinal = path.join(buildDir, "pot_final.ptau");
 const zkey0 = path.join(buildDir, "zkl2_0000.zkey");
 const zkey = path.join(buildDir, "zkl2.zkey");
-const curve = await snarkjs.curves.getCurveFromName("bn128");
-await snarkjs.powersOfTau.newAccumulator(curve, power, ptau0);
-await snarkjs.powersOfTau.contribute(ptau0, ptau1, "zkl2-dev", "zkl2-dev-entropy");
-await snarkjs.powersOfTau.preparePhase2(ptau1, ptauFinal);
-await snarkjs.zKey.newZKey(r1cs, ptauFinal, zkey0);
-await snarkjs.zKey.contribute(zkey0, zkey, "zkl2-dev", "zkl2-dev-entropy-2");
-const vkey = await snarkjs.zKey.exportVerificationKey(zkey);
-lap("development ceremony done");
+const vkeyPath = path.join(buildDir, "zkl2_vkey.json");
+const manifestPath = path.join(buildDir, "ceremony-manifest.json");
+// The ceremony dominates runtime (~37 min in Codespaces) while proof
+// generation takes seconds. Cache its artifacts, keyed by the r1cs
+// hash, so repeat runs skip straight to proving. Set
+// ZKL_FORCE_CEREMONY=1 to redo it from scratch.
+const r1csHash = createHash("sha256").update(fs.readFileSync(r1cs)).digest("hex");
+const manifest = fs.existsSync(manifestPath)
+  ? JSON.parse(fs.readFileSync(manifestPath, "utf8"))
+  : null;
+const cacheHit =
+  process.env.ZKL_FORCE_CEREMONY !== "1" &&
+  manifest?.r1csHash === r1csHash &&
+  fs.existsSync(zkey) &&
+  fs.existsSync(vkeyPath);
+let vkey;
+if (cacheHit) {
+  vkey = JSON.parse(fs.readFileSync(vkeyPath, "utf8"));
+  lap("ceremony cache hit: skipping setup");
+} else if (process.env.ZKL_FORCE_CEREMONY !== "1" && fs.existsSync(zkey)) {
+  // Adopt artifacts from a previous run in this build directory:
+  // export the verification key and record the manifest so later
+  // runs take the cache-hit path. If the circuit changed, proving
+  // will fail loudly; rerun with ZKL_FORCE_CEREMONY=1 then.
+  vkey = await snarkjs.zKey.exportVerificationKey(zkey);
+  fs.writeFileSync(vkeyPath, JSON.stringify(vkey));
+  fs.writeFileSync(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
+  lap("adopted existing ceremony artifacts: skipping setup");
+} else {
+  const curve = await snarkjs.curves.getCurveFromName("bn128");
+  if (process.env.ZKL_FORCE_CEREMONY !== "1" && fs.existsSync(ptauFinal)) {
+    lap("reusing existing pot_final.ptau");
+  } else {
+    await snarkjs.powersOfTau.newAccumulator(curve, power, ptau0);
+    await snarkjs.powersOfTau.contribute(ptau0, ptau1, "zkl2-dev", "zkl2-dev-entropy");
+    await snarkjs.powersOfTau.preparePhase2(ptau1, ptauFinal);
+    lap("powers of tau done");
+  }
+  await snarkjs.zKey.newZKey(r1cs, ptauFinal, zkey0);
+  await snarkjs.zKey.contribute(zkey0, zkey, "zkl2-dev", "zkl2-dev-entropy-2");
+  vkey = await snarkjs.zKey.exportVerificationKey(zkey);
+  fs.writeFileSync(vkeyPath, JSON.stringify(vkey));
+  fs.writeFileSync(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
+  lap("development ceremony done (artifacts cached)");
+}
 
 const input = {
   x: train.map(({ x }) => x.map(field)),

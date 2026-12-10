@@ -59,5 +59,8 @@ node experimental/zero-knowledge-learning/learn-v2.mjs
 ```
 
 Reference run: 59,417 constraints, train 64/64, test 119/128.
-The development ceremony and proving take several minutes on a
-small CPU; build artifacts land in `build-v2/` and are not committed.
+The development ceremony dominates the first run (~37 minutes in
+Codespaces) while proving takes seconds, so ceremony artifacts are
+cached in `build-v2/` keyed by the r1cs hash and reused on later
+runs. Set `ZKL_FORCE_CEREMONY=1` to redo the ceremony from scratch.
+Build artifacts are not committed.

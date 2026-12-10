@@ -64,3 +64,14 @@ Codespaces) while proving takes seconds, so ceremony artifacts are
 cached in `build-v2/` keyed by the r1cs hash and reused on later
 runs. Set `ZKL_FORCE_CEREMONY=1` to redo the ceremony from scratch.
 Build artifacts are not committed.
+
+## v3: threshold-only, no public seed
+
+`circuit-v3.circom` / `learn-v3.mjs` remove the remaining public
+leakage from v2: exact train/test correct counts are private, and
+the proof only shows they meet public thresholds (train >= 58/64,
+test >= 109/128). Data is generated from a crypto-random seed that
+is never printed or stored, salts are crypto-random, and exact
+accuracy and final weights are not printed. Public signals are the
+three commitments plus the two thresholds. The prover still holds
+the data and weights; secret-shared/MPC proving is the next step.

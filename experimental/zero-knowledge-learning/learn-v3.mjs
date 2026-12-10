@@ -33,7 +33,7 @@ async function phase(name, fn) {
     start: start.toISOString(),
     end: end.toISOString(),
     durationMs: end - start,
-    peakRssBytes: process.resourceUsage().maxrss * 1024,
+    peakRssBytes: process.resourceUsage().maxRSS * 1024,
   };
   phases.push(entry);
   console.log(
@@ -147,7 +147,7 @@ phases.push({
   start: compileStart.toISOString(),
   end: new Date().toISOString(),
   durationMs: Date.now() - compileStart.getTime(),
-  peakRssBytes: process.resourceUsage().maxrss * 1024,
+  peakRssBytes: process.resourceUsage().maxRSS * 1024,
 });
 lap(`compiled: ${info.nConstraints} constraints, ${info.nVars} wires`);
 

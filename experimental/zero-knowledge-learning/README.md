@@ -75,3 +75,26 @@ is never printed or stored, salts are crypto-random, and exact
 accuracy and final weights are not printed. Public signals are the
 three commitments plus the two thresholds. The prover still holds
 the data and weights; secret-shared/MPC proving is the next step.
+
+## MPC mini: secret-shared witness
+
+`circuit-mpc.circom` / `learn-mpc.mjs` attack the remaining v3
+leakage axis -- the prover holding all plaintext.  A reduced
+circuit (8 samples, 4 features, one Hebbian update, threshold-only
+public accuracy as in v3) is proven collaboratively by 3 simulated
+parties holding additive shares of the witness: witness extension
+(learning update, margins, both Poseidon commitments; 2,173 of
+2,334 wires) and Groth16 proving (per-share MSMs/FFTs, Beaver
+multiplication for the QAP pointwise products and the r*s term)
+run without reconstructing the witness.  Tampering with one
+party's share or with a public commitment fails verification.
+
+Simulation boundaries: parties share one process, a dealer role
+shares the inputs, the auxiliary witness (absMargin/correctBit/bit
+decompositions, 116 wires) and Beaver triples, and there is no
+collusion or malicious-party resistance.  This demonstrates the
+collaborative-proving core, not production MPC security.
+
+```bash
+node experimental/zero-knowledge-learning/learn-mpc.mjs
+```

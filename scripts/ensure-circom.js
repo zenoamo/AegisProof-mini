@@ -39,10 +39,6 @@ function versionFromProbe(probe) {
   return match ? match[1] : null;
 }
 
-function versionOf(binary) {
-  return versionFromProbe(launchProbe(binary));
-}
-
 function systemBinary() {
   const found = versionOf("circom");
   if (found === EXPECTED_VERSION) return "circom";
@@ -143,8 +139,8 @@ async function verifiedBytes(spec, cachePath) {
 }
 
 export async function ensureCircom() {
-  const system = systemBinary();
-  if (system) return system;
+  // Never trust a PATH executable based only on its self-reported version.
+  // Always execute the release binary whose bytes match the committed SHA-256 pin.
   const spec = releaseForThisHost(readPin());
   const cachePath = path.join(root, "tools", "bin", spec.file);
   const bytes = await verifiedBytes(spec, cachePath);

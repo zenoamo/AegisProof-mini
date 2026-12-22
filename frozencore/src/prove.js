@@ -80,7 +80,7 @@ function applyOverrides(witness, overrides) {
 
 export async function prove(parts, options = {}) {
   refuseProductionFallback(options.mode);
-  assertArtifacts();
+  const manifest = assertArtifacts();
   const statement = await statementFromParts(parts);
   const witness = applyOverrides(statement.witness, options.publicOverrides);
   const expected = PUBLIC_SIGNALS.map((name) => witness[name]);

@@ -26,6 +26,7 @@ import { resolveMode } from "../mode.js";
 import { checkArtifactBinding, checkKeyBinding } from "../integrity/keys.js";
 import { parseJsonStrict } from "../json.js";
 import { readRegularFile } from "../integrity/safe-read.js";
+import { writeFileExclusiveAtomic } from "../integrity/safe-write.js";
 import { proveToFile } from "../prover/prove.js";
 import { verify } from "../verifier/verify.js";
 import {
@@ -209,8 +210,8 @@ async function commandProve(args) {
   const input = readJson(flags.input, MAX_INPUT_BYTES, "入力JSONを解釈できません");
   const production = flags.production === true || resolveMode() === "production";
   const optionsForProve = production
-    ? { mode: "production", trust: loadTrustMaterial(flags) }
-    : { mode: "development" };
+    ? { mode: "production", trust: loadTrustMaterial(flags), validateOutput: assertSafeOutput }
+    : { mode: "development", validateOutput: assertSafeOutput };
   try {
     await proveToFile(input, output, PROJECT_ROOT, optionsForProve);
   } catch (err) {

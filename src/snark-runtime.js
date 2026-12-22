@@ -25,25 +25,11 @@ function asPositiveInt(value, fallback) {
 }
 
 export function configureSnarkRuntime(options = {}) {
-  if (runtime.closed) {
-    throw new ProofError("snark runtime は停止済みです", "SHUTDOWN");
-  }
+  if (runtime.closed) throw new ProofError("snark runtime は停止済みです", "SHUTDOWN");
   runtime.proveConcurrency = asPositiveInt(options.proveConcurrency, runtime.proveConcurrency);
   runtime.verifyConcurrency = asPositiveInt(options.verifyConcurrency, runtime.verifyConcurrency);
   runtime.maxQueue = asPositiveInt(options.maxQueue, runtime.maxQueue);
   runtime.timeoutMs = asPositiveInt(options.timeoutMs, runtime.timeoutMs);
-}
-
-function withTimeout(task, timeoutMs) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new ProofError("snark 処理がタイムアウトしました", "TIMEOUT"));
-    }, timeoutMs);
-  });
-  return Promise.race([Promise.resolve().then(task), timeout]).finally(() => {
-    clearTimeout(timer);
-  });
 }
 
 function pump(kind) {
@@ -53,52 +39,55 @@ function pump(kind) {
   while (runtime[activeKey] < limit && runtime[queueKey].length > 0) {
     const job = runtime[queueKey].shift();
     runtime[activeKey] += 1;
-    withTimeout(job.task, runtime.timeoutMs).then(job.resolve, job.reject).finally(() => {
-      runtime[activeKey] -= 1;
-      pump(kind);
-    });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      job.reject(new ProofError("snark 処理がタイムアウトしました", "TIMEOUT"));
+    }, runtime.timeoutMs);
+
+    // A timeout rejects the caller, but it does not cancel snarkjs. Keep the
+    // execution slot occupied until the underlying operation actually settles.
+    Promise.resolve()
+      .then(job.task)
+      .then(
+        (value) => { if (!timedOut) job.resolve(value); },
+        (error) => { if (!timedOut) job.reject(error); },
+      )
+      .finally(() => {
+        clearTimeout(timer);
+        runtime[activeKey] -= 1;
+        pump(kind);
+      });
   }
 }
 
 function enqueue(kind, task) {
-  if (runtime.closed) {
-    return Promise.reject(new ProofError("snark runtime は停止済みです", "SHUTDOWN"));
-  }
+  if (runtime.closed) return Promise.reject(new ProofError("snark runtime は停止済みです", "SHUTDOWN"));
   const queue = kind === "prove" ? runtime.proveQueue : runtime.verifyQueue;
-  if (queue.length >= runtime.maxQueue) {
-    return Promise.reject(new ProofError("snark キューが上限に達しました", "QUEUE_FULL"));
-  }
+  if (queue.length >= runtime.maxQueue) return Promise.reject(new ProofError("snark キューが上限に達しました", "QUEUE_FULL"));
   return new Promise((resolve, reject) => {
     queue.push({ task, resolve, reject });
     pump(kind);
   });
 }
 
-export function enqueueProve(task) {
-  return enqueue("prove", task);
-}
-
-export function enqueueVerify(task) {
-  return enqueue("verify", task);
-}
-
-// Compatibility path for FrozenCore. Verification work uses the verify queue.
-export function enqueueSnark(task) {
-  return enqueueVerify(task);
-}
+export function enqueueProve(task) { return enqueue("prove", task); }
+export function enqueueVerify(task) { return enqueue("verify", task); }
+export function enqueueSnark(task) { return enqueueVerify(task); }
 
 export async function shutdownSnarkRuntime() {
   runtime.closed = true;
   const pending = [...runtime.proveQueue, ...runtime.verifyQueue];
   runtime.proveQueue = [];
   runtime.verifyQueue = [];
-  for (const job of pending) {
-    job.reject(new ProofError("snark runtime は停止済みです", "SHUTDOWN"));
-  }
+  for (const job of pending) job.reject(new ProofError("snark runtime は停止済みです", "SHUTDOWN"));
+
   const started = Date.now();
   while ((runtime.proveActive > 0 || runtime.verifyActive > 0) && Date.now() - started < runtime.timeoutMs) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  // Never terminate a curve while a timed-out operation is still using it.
+  if (runtime.proveActive > 0 || runtime.verifyActive > 0) return;
   try {
     const snarkjs = await import("snarkjs");
     if (snarkjs.curves && typeof snarkjs.curves.getCurveFromName === "function") {
@@ -111,6 +100,9 @@ export async function shutdownSnarkRuntime() {
 }
 
 export function resetSnarkRuntimeForTests() {
+  if (runtime.proveActive > 0 || runtime.verifyActive > 0) {
+    throw new ProofError("実行中の snark 処理があるため runtime を reset できません", "BUSY");
+  }
   runtime.closed = false;
   runtime.proveActive = 0;
   runtime.verifyActive = 0;

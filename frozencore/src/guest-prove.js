@@ -79,7 +79,7 @@ function applyOverrides(witness, overrides) {
 
 export async function proveGuest(parts, options = {}) {
   refuseProductionFallback(options.mode);
-  assertGuestArtifacts();
+  const manifest = assertGuestArtifacts();
   const guest = await guestFromParts(parts);
   const witness = applyOverrides(guest.witness, options.publicOverrides);
   const expected = GUEST_PUBLIC_SIGNALS.map((name) => witness[name]);

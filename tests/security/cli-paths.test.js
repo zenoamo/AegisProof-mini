@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { PROJECT_ROOT } from "../../src/constants.js";
+import { writeFileExclusiveAtomic } from "../../src/integrity/safe-write.js";
 
 function run(args, cwd = PROJECT_ROOT) {
   return spawnSync(process.execPath, [path.join(PROJECT_ROOT, "src", "cli", "index.js"), ...args], {
@@ -76,5 +77,24 @@ test("sign refuses a secret-key path inside the repository", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
     fs.rmSync(target, { force: true });
+  }
+});
+
+test("safe output creation never overwrites an existing file or follows a symlink", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "aegisproof-mini-safe-write-"));
+  try {
+    const existing = path.join(dir, "existing.json");
+    fs.writeFileSync(existing, "keep");
+    assert.throws(() => writeFileExclusiveAtomic(existing, "replace"), { code: "EEXIST" });
+    assert.equal(fs.readFileSync(existing, "utf8"), "keep");
+
+    const target = path.join(dir, "target.json");
+    const link = path.join(dir, "link.json");
+    fs.writeFileSync(target, "target");
+    fs.symlinkSync(target, link);
+    assert.throws(() => writeFileExclusiveAtomic(link, "through-link"));
+    assert.equal(fs.readFileSync(target, "utf8"), "target");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

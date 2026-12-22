@@ -2,6 +2,7 @@
 import path from "node:path";
 import {
   ARTIFACTS,
+  MAX_ARTIFACT_BYTES,
   CIRCUIT_SOURCE_REL,
   CIRCUIT_SOURCE_SHA256,
   MANIFEST_REL,
@@ -77,7 +78,7 @@ export async function checkIntegrity(root = PROJECT_ROOT) {
     if (typeof recorded !== "string" || !HEX64.test(recorded)) {
       fail(`${name} の記録ハッシュが不正です`);
     }
-    const opened = readOpened(path.join(root, ARTIFACTS[name]));
+    const opened = readOpened(path.join(root, ARTIFACTS[name]), MAX_ARTIFACT_BYTES[name]);
     if (opened.status === "missing") fail(`${name} が見つかりません`);
     if (opened.status !== "ok") fail(`${name} の SHA-256 が manifest と一致しません`);
     const actual = sha256Bytes(opened.bytes);

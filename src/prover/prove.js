@@ -7,6 +7,7 @@ import { PROJECT_ROOT, SCHEMA, VERSION } from "../constants.js";
 import { InputError, ProofError } from "../errors.js";
 import { isCanonicalFieldString, parseFieldElement } from "../field.js";
 import { checkIntegrity } from "../integrity/check.js";
+import { writeFileExclusiveAtomic } from "../integrity/safe-write.js";
 import { enqueueProve } from "../snark-runtime.js";
 import { enforceTrustIfProduction } from "../trust-anchor.js";
 

@@ -33,3 +33,11 @@ export const ML_DSA_CONTEXT = "aegisproof-mini/manifest-authenticity/v1";
 export const MAX_INPUT_BYTES = 1024 * 1024;
 export const MAX_PROOF_BYTES = 2 * 1024 * 1024;
 export const MAX_MANIFEST_BYTES = 256 * 1024;
+
+// Hard upper bounds are checked against the opened descriptor before allocation.
+export const MAX_ARTIFACT_BYTES = Object.freeze({
+  "circuit.wasm": 64 * 1024 * 1024,
+  "circuit.r1cs": 256 * 1024 * 1024,
+  "circuit.zkey": 512 * 1024 * 1024,
+  "verification_key.json": 1024 * 1024,
+});

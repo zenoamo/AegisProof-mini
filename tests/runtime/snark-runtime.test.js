@@ -45,6 +45,21 @@ describe("snark runtime", { concurrency: false }, () => {
     assert.equal(await verify(envelope), true);
   });
 
+  test("a timed-out task keeps its execution slot until the underlying work settles", async () => {
+    resetSnarkRuntimeForTests();
+    configureSnarkRuntime({ verifyConcurrency: 1, maxQueue: 4, timeoutMs: 20 });
+    let release;
+    let secondStarted = false;
+    const first = enqueueVerify(() => new Promise((resolve) => { release = resolve; }));
+    const second = enqueueVerify(async () => { secondStarted = true; return "second"; });
+    await assert.rejects(() => first, /タイムアウト/);
+    assert.equal(secondStarted, false);
+    release("first-finished");
+    assert.equal(await second, "second");
+    assert.equal(secondStarted, true);
+    resetSnarkRuntimeForTests();
+  });
+
   test("a full queue and a timeout reject without leaking TypeError", async () => {
     resetSnarkRuntimeForTests();
     configureSnarkRuntime({ proveConcurrency: 1, verifyConcurrency: 1, maxQueue: 1, timeoutMs: 30 });
@@ -53,6 +68,7 @@ describe("snark runtime", { concurrency: false }, () => {
     await assert.rejects(() => enqueueVerify(async () => true), /上限/);
     await assert.rejects(() => active, /タイムアウト/);
     await assert.rejects(() => queued, /タイムアウト/);
+    await new Promise((resolve) => setTimeout(resolve, 100));
     resetSnarkRuntimeForTests();
   });
 });

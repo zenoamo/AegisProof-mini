@@ -54,7 +54,7 @@ function releaseForThisHost(pins) {
   if (!release || !pin || pin.file !== release.file || !/^[0-9a-f]{64}$/.test(pin.sha256)) {
     if (process.arch === "arm64") {
       throw new Error(
-        `circom ${EXPECTED_VERSION} の公式配布は amd64 のみです。PATH に circom ${EXPECTED_VERSION} を置いてください`,
+        `circom ${EXPECTED_VERSION} の固定バイナリは ${key} にありません。固定バイナリが追加されるまで実行できません`,
       );
     }
     throw new Error(`circom ${EXPECTED_VERSION} の固定バイナリが ${key} にはありません`);

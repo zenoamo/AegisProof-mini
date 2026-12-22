@@ -7,6 +7,7 @@ import { PROJECT_ROOT, SCHEMA, VERSION } from "../constants.js";
 import { InputError, ProofError } from "../errors.js";
 import { isCanonicalFieldString, parseFieldElement } from "../field.js";
 import { checkIntegrity } from "../integrity/check.js";
+import { writeFileExclusiveAtomic } from "../integrity/safe-write.js";
 import { enqueueProve } from "../snark-runtime.js";
 import { enforceTrustIfProduction } from "../trust-anchor.js";
 
@@ -98,6 +99,6 @@ export function prove(input, root = PROJECT_ROOT, options = {}) {
 
 export async function proveToFile(input, outputPath, root = PROJECT_ROOT, options = {}) {
   const envelope = await prove(input, root, options);
-  fs.writeFileSync(outputPath, `${JSON.stringify(envelope, null, 2)}\n`);
+  writeFileExclusiveAtomic(outputPath, `${JSON.stringify(envelope, null, 2)}\n`, 0o600, options.validateOutput);
   return envelope;
 }

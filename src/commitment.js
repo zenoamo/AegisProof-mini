@@ -34,7 +34,5 @@ export async function poseidonCommitment(secret) {
   if (typeof secret !== "bigint") {
     throw new TypeError("secret は bigint である必要があります");
   }
-  const poseidon = await loadPoseidon();
-  const hash = poseidon([secret]);
-  return poseidon.F.toObject(hash).toString();
+  return poseidonHash([secret]);
 }

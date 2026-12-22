@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import fs from "node:fs";
 import path from "node:path";
-import { ARTIFACTS, PROJECT_ROOT, PUBLIC_SIGNALS, SCHEMA, VERSION } from "./constants.js";
+import { ARTIFACTS, BN254_SCALAR_FIELD, PROJECT_ROOT, PUBLIC_SIGNALS, SCHEMA, VERSION } from "./constants.js";
 import { poseidonCommitment, poseidonHash } from "./commitment.js";
+import { isCanonicalFieldString } from "./field.js";
 import { verify as verifyMini } from "./verifier/verify.js";
 import {
   ARTIFACTS as FROZEN_ARTIFACTS,
   DOMAINS,
-  GUEST_PUBLIC_SIGNALS,
   PUBLIC_SIGNALS as FROZEN_SIGNALS,
   SCHEMA as FROZEN_SCHEMA,
   VERSION as FROZEN_VERSION,
 } from "../frozencore/src/constants.js";
 import { verify as verifyFrozen } from "../frozencore/src/verify.js";
+import { verifyGuest } from "../frozencore/src/guest-verify.js";
+import { guestPublicMatch } from "../frozencore/src/review.js";
+import { GENERATION_DESCRIPTORS } from "./generations/descriptors.js";
 
 export const RETIRED_MINI_SCHEMA = "aegisproof-mini-public-signals-v1";
 export const RETIRED_MINI_VERSION = "aegisproof-mini-0.1.0";
@@ -22,61 +25,10 @@ export const MINI_020_ROOT = "experimental/mini-0.2.0";
 // Profiles describe statements this repository can name.
 // verifiableHere means the working tree has the matching circuit and key.
 export function statementProfiles() {
-  return [
-    {
-      id: "mini-0.1.0",
-      schema: RETIRED_MINI_SCHEMA,
-      version: RETIRED_MINI_VERSION,
-      publicSignals: ["commitment"],
-      commitment: "Poseidon(secret)",
-      circuit: "circuit/main.circom",
-      zkey: ARTIFACTS["circuit.zkey"],
-      verificationKey: ARTIFACTS["verification_key.json"],
-      circuitInWorkingTree: true,
-      keysInWorkingTree: true,
-      verifiableHere: true,
-      localAcceptance: "canonical",
-      externalCheck: "Canonical paths hold the committed 1-signal generation. Sepolia still records publicSignalCount 1.",
-    },
-    {
-      id: "mini-0.2.0",
-      schema: "aegisproof-mini-public-signals-v2",
-      version: "aegisproof-mini-0.2.0",
-      publicSignals: ["commitment", "nullifier", "contextHash", "policyId", "epoch"],
-      circuit: `${MINI_020_ROOT}/circuit/main.circom`,
-      zkey: `${MINI_020_ROOT}/circuit/mini.zkey`,
-      verificationKey: `${MINI_020_ROOT}/keys/verification_key.json`,
-      commitment: "Poseidon(secret)",
-      contextHash: "Poseidon(2, context)",
-      nullifier: "Poseidon(3, secret, contextHash, policyId, epoch)",
-      verifiableHere: false,
-      externalCheck: "Preserved under experimental/mini-0.2.0. The root verifier must not use this key. zkey verify r1cs is not done.",
-    },
-    {
-      id: "frozencore-statement-0.1.0",
-      schema: FROZEN_SCHEMA,
-      version: FROZEN_VERSION,
-      publicSignals: [...FROZEN_SIGNALS],
-      circuit: "frozencore/circuit/statement.circom",
-      zkey: FROZEN_ARTIFACTS["statement.zkey"],
-      verificationKey: FROZEN_ARTIFACTS["statement.vk"],
-      commitment: "Poseidon(16, secret)",
-      contextHash: "Poseidon(18, context)",
-      nullifier: "Poseidon(24, secret, contextHash, policyId, policyVersion, epoch, executionId, domainSeparator)",
-      verifiableHere: true,
-      soleSpecification: false,
-    },
-    {
-      id: "frozencore-guest",
-      schema: null,
-      publicSignals: [...GUEST_PUBLIC_SIGNALS],
-      circuit: "frozencore/circuit/guest.circom",
-      zkey: FROZEN_ARTIFACTS["guest.zkey"],
-      verificationKey: FROZEN_ARTIFACTS["guest.vk"],
-      verifiableHere: false,
-      externalCheck: "Fixed 4-step development key under frozencore/dev/guest. Not production. verifyStatement does not route this circuit, and the key is not the statement key.",
-    },
-  ];
+  return GENERATION_DESCRIPTORS.map((descriptor) => ({
+    ...descriptor,
+    publicSignals: [...descriptor.publicSignals],
+  }));
 }
 
 export function identifyStatement(envelope) {
@@ -111,18 +63,59 @@ export function identifyStatement(envelope) {
   return { id: null, verifiable: false, reason: "unknown-statement" };
 }
 
+function namedFrozenSignals(envelope) {
+  if (!envelope || !Array.isArray(envelope.publicSignals) || envelope.publicSignals.length !== FROZEN_SIGNALS.length) {
+    return null;
+  }
+  return Object.fromEntries(FROZEN_SIGNALS.map((name, index) => [name, envelope.publicSignals[index]]));
+}
+
+export function frozenReuseIdentity(envelope) {
+  const named = namedFrozenSignals(envelope);
+  if (!named) return null;
+  const parts = [
+    named.subjectCommitment,
+    named.contextHash,
+    named.policyId,
+    named.policyVersion,
+    named.epoch,
+    named.domainSeparator,
+  ];
+  if (parts.some((value) => !isCanonicalFieldString(value))) return null;
+  return parts.join(":");
+}
+
+export async function verifyFrozenBound(statement, options = {}) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) return false;
+  if (!options.guestEnvelope) return false;
+  if (!isCanonicalFieldString(options.trustedRevocationRoot) || !isCanonicalFieldString(options.trustedStateRoot)) {
+    return false;
+  }
+  const statementOk = await verifyFrozen(statement);
+  if (statementOk !== true) return false;
+  const guestOk = await verifyGuest(options.guestEnvelope);
+  if (guestOk !== true) return false;
+  if (guestPublicMatch(options.guestEnvelope, statement) !== true) return false;
+  const named = namedFrozenSignals(statement);
+  if (!named) return false;
+  if (named.revocationRoot !== options.trustedRevocationRoot) return false;
+  if (named.stateRoot !== options.trustedStateRoot) return false;
+  return true;
+}
+
 // Selects the verifier whose schema and key match the envelope.
 // A proof from one statement is never checked with the other statement's key.
-export async function verifyStatement(envelope) {
+// FrozenCore statement verification also requires the guest proof and trusted roots.
+export async function verifyStatement(envelope, options = {}) {
   const found = identifyStatement(envelope);
-  if (found.id === "mini-0.1.0" && found.verifiable) return verifyMini(envelope);
-  if (found.id === "frozencore-statement-0.1.0") return verifyFrozen(envelope);
+  if (found.id === "mini-0.1.0" && found.verifiable) return verifyMini(envelope, undefined, options);
+  if (found.id === "frozencore-statement-0.1.0") return verifyFrozenBound(envelope, options);
   return false;
 }
 
 export async function commitmentImages(secret) {
-  if (typeof secret !== "bigint") {
-    throw new TypeError("secret は bigint である必要があります");
+  if (typeof secret !== "bigint" || secret < 0n || secret >= BN254_SCALAR_FIELD) {
+    throw new TypeError("secret はスカラーフィールドの範囲内の bigint である必要があります");
   }
   const mini = await poseidonCommitment(secret);
   const frozencore = await poseidonHash([DOMAINS.COMMITMENT, secret]);

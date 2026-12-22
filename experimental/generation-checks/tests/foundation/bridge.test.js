@@ -11,8 +11,10 @@ import {
 } from "../../src/foundation.js";
 import { verify as verifyMini } from "../../../mini-0.2.0/src/verifier/verify.js";
 import { prove as proveFrozen } from "../../../../frozencore/src/prove.js";
+import { proveGuest } from "../../../../frozencore/src/guest-prove.js";
 import { verify as verifyFrozen } from "../../../../frozencore/src/verify.js";
 import { SAMPLE_PARTS } from "../../../../frozencore/src/sample.js";
+import { statementFromParts } from "../../../../frozencore/src/statement.js";
 import { TEST_SECRET, validEnvelope } from "../../../mini-0.2.0/tests/helpers.js";
 
 test("profiles keep the statement generations distinct", () => {
@@ -50,12 +52,24 @@ test("the same secret has different commitment images", async () => {
 test("each proof verifies only with its own statement", { timeout: 180000 }, async () => {
   const { envelope: mini } = await validEnvelope();
   const frozen = await proveFrozen(SAMPLE_PARTS);
+  const guest = await proveGuest({
+    inputSecret: SAMPLE_PARTS.inputSecret,
+    inputSalt: SAMPLE_PARTS.inputSalt,
+    executionId: SAMPLE_PARTS.executionId,
+  });
+  const statement = await statementFromParts(SAMPLE_PARTS);
+  const bound = {
+    guestEnvelope: guest,
+    trustedRevocationRoot: statement.values.revocationRoot.toString(),
+    trustedStateRoot: statement.values.stateRoot.toString(),
+  };
   assert.equal(identifyStatement(mini).id, "mini-0.2.0");
   assert.equal(identifyStatement(mini).verifiable, false);
   assert.equal(identifyStatement(frozen).id, "frozencore-statement-0.1.0");
   assert.equal(await verifyStatement(mini), false);
   assert.equal(await verifyMini(mini), true);
-  assert.equal(await verifyStatement(frozen), true);
+  assert.equal(await verifyStatement(frozen), false);
+  assert.equal(await verifyStatement(frozen, bound), true);
   assert.equal(await verifyMini(frozen), false);
   assert.equal(await verifyFrozen(mini), false);
   assert.equal(await verifyStatement({ ...mini, schema: frozen.schema, version: frozen.version }), false);

@@ -24,6 +24,8 @@ export const ARTIFACTS = Object.freeze({
 export const MANIFEST_REL = "artifacts/manifest.json";
 export const MANIFEST_SHA_REL = "artifacts/manifest.sha256";
 export const BASELINE_REL = "artifacts/baseline.json";
+export const CIRCUIT_SOURCE_REL = "circuit/main.circom";
+export const CIRCUIT_SOURCE_SHA256 = "b94cd5512fb55e64c93fb895cf93a6db56f2718e48b55485ac57da7d80fe34d9";
 
 export const ML_DSA_ALGORITHM = "ML-DSA-87";
 export const ML_DSA_CONTEXT = "aegisproof-mini/manifest-authenticity/v1";

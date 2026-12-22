@@ -34,7 +34,7 @@ Verifier
 | --- | --- | --- |
 | Cryptographic proof | Groth16 / BN254 | 同梱の verification key の下で、公開 `commitment` に対する証明が受理された |
 | Artifact integrity | SHA-256 manifest | 手元の wasm、r1cs、zkey、verification key、manifest が、記録されたハッシュと一致する |
-| Artifact authenticity | ML-DSA-87 | 成果物ハッシュ一覧のダイジェストが、呼び出し側の渡した公開鍵の署名と一致する |
+| Artifact authenticity | ML-DSA-87 | manifest と baseline の信頼アンカーダイジェストが、呼び出し側の渡した公開鍵の署名と一致する |
 | On-chain verification | Ethereum Sepolia | 同じ Groth16 検証を、テストネット上の Solidity verifier が実行した |
 
 `prove` は `verify` を呼ばず、`verify` は証明を作りません。`verify` は ML-DSA を呼びません。Sepolia のコントラクトは SHA-256 も ML-DSA-87 も実行しません。
@@ -64,7 +64,7 @@ SHA-256 manifest は、ファイルのバイト列が記録と一致するかを
 
 ## Authenticity
 
-`src/authenticity/mldsa.js` は任意の artifact authenticity layer です。署名対象は、成果物ハッシュをキー名でソートした JSON の UTF-8 に対する SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` `0.7.1` の `ml_dsa87` です。
+`src/authenticity/mldsa.js` は任意の artifact authenticity layer です。署名対象は `manifest.json` のバイト列の SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` `0.7.1` の `ml_dsa87` です。
 
 このリポジトリは信頼する ML-DSA 公開鍵を同梱していません。どの鍵を信頼するかはツールの外です。ML-DSA-87 は証明方式の置換ではありません。
 

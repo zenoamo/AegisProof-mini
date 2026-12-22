@@ -69,7 +69,7 @@ test("cli prove, verify, tamper, invalid input, and integrity", { timeout: 18000
 
     const publicKeyPath = path.join(dir, "public.json");
     const signaturePath = path.join(dir, "signature.json");
-    const secretKeyPath = path.join(dir, "secret.json");
+    const secretKeyPath = path.join(dir, "dev.mldsa.sk");
     const signed = run([
       "sign",
       "--public-key-out",

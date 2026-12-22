@@ -14,7 +14,7 @@ Ethereum Sepolia への接続（`experimental/sepolia/`）は、同じ Groth16 �
 - ML-DSA-87 の検証が、対象ダイジェストやコンテキストを取り違える
 - Sepolia 用スクリプトが、秘密鍵や RPC URL をログ、README、deployment ファイルへ書く
 
-ドキュメントにすでに書いてある限界そのものは、未修正の脆弱性としては扱いません。たとえば開発用セレモニーが単一貢献者であること、SHA-256 だけでは manifest ごと差し替える攻撃者を止められないこと、`verify` が ML-DSA を見ないことは、既知の制限です。
+ドキュメントにすでに書いてある限界そのものは、未修正の脆弱性としては扱いません。たとえば開発用セレモニーが単一貢献者であること、SHA-256 だけでは manifest ごと差し替える攻撃者を止められないこと、開発モードの `verify` が ML-DSA を見ないことは、既知の制限です。本番モードは外部署名を必須にします。
 
 ## 報告方法
 
@@ -68,15 +68,15 @@ Groth16 検証の成功は、その verification key の下で証明が受理さ
 
 ## SHA-256 artifact integrity
 
-`checkIntegrity` は、`artifacts/manifest.sha256` と `artifacts/manifest.json`、および manifest が指す wasm、r1cs、zkey、verification key の SHA-256 が、手元のファイルと一致するかを見ます。`prove`、`verify`、`integrity`、`sign` はこの検査を外すフラグを持ちません。
+`checkIntegrity` は、`artifacts/manifest.sha256` と `artifacts/manifest.json`、および manifest が指す wasm、r1cs、zkey、verification key の SHA-256 が、手元のファイルと一致するかを見ます。あわせて `circuit/main.circom` の SHA-256 を固定値と照合し、シンボリックリンクは拒否します。検査で読んだ verification key のバイト列を、その後の検証に使います。`prove`、`verify`、`integrity`、`sign` はこの検査を外すフラグを持ちません。
 
 これは手元のファイルと手元の manifest の自己一致です。manifest と対象ファイルと `manifest.sha256` をまとめて差し替えられる状況では、SHA-256 だけでは外部の信頼の根になりません。証明が数学的に正しいこと自体を、SHA-256 が証明するわけでもありません。
 
 ## ML-DSA-87
 
-ML-DSA-87 は任意の artifact authenticity layer です。署名対象は、成果物ハッシュをキー名でソートした JSON の SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` です。
+ML-DSA-87 は artifact authenticity layer です。CLI の署名対象は `manifest.json` と `baseline.json` のバイト列を長さ付きで連結した SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` です。鍵と署名の JSON 形式は従来どおりです。
 
-`verify` はこの署名を呼びません。リポジトリは信頼する公開鍵を同梱していません。どの公開鍵を信頼するかは、このツールの外で決める前提です。ML-DSA-87 は Groth16 の置換ではありません。
+開発モードの `verify` はこの署名を呼びません。本番モードと `verifyAuthenticated` は、信頼した公開鍵と署名が揃わない限り失敗します。リポジトリは信頼する公開鍵を同梱していません。どの公開鍵を信頼するかは、このツールの外で決める前提です。詳細は [docs/TRUST_ANCHOR.md](docs/TRUST_ANCHOR.md) です。ML-DSA-87 は Groth16 の置換ではありません。
 
 ## Dependency と supply chain
 
@@ -159,5 +159,5 @@ proof validity
 - TEE、ClaimsGate、AegisProof v2 の 30 フィールド claims
 - 耐量子の証明方式への移行。ML-DSA-87 は成果物ダイジェストへの任意の署名です
 - mainnet での検証
-- 秘密がプロセス一覧や開発マシンのメモリから見えないこと。`commit --secret` は、秘密がプロセス一覧から見えることがあると警告します
+- 秘密がプロセス一覧や開発マシンのメモリから見えないこと。`commit --secret` は拒否し、`--secret-file` だけを受け付けます
 - CodeQL の成功が、Groth16、SHA-256 完全性、ML-DSA-87、または開発用セレモニーの信頼を意味すること

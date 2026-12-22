@@ -9,6 +9,29 @@ import { ProofError } from "./errors.js";
 import { assertArtifacts } from "./prove.js";
 import { refuseProductionFallback } from "./keys.js";
 
+function isG1(values) {
+  return Array.isArray(values) && values.length === 3 && values.every((value) => isCanonicalFieldString(value));
+}
+
+function isG2(values) {
+  return (
+    Array.isArray(values) &&
+    values.length === 3 &&
+    values.every((row) => Array.isArray(row) && row.length === 2 && row.every((value) => isCanonicalFieldString(value)))
+  );
+}
+
+function isGroth16Proof(proof) {
+  return Boolean(
+    proof &&
+      proof.protocol === "groth16" &&
+      proof.curve === "bn128" &&
+      isG1(proof.pi_a) &&
+      isG2(proof.pi_b) &&
+      isG1(proof.pi_c),
+  );
+}
+
 function artifactVk() {
   assertArtifacts();
   return JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, ARTIFACTS["statement.vk"]), "utf8"));
@@ -32,9 +55,7 @@ export async function verify(envelope, options = {}) {
     return false;
   }
   if (envelope.publicSignals.some((value) => !isCanonicalFieldString(value))) return false;
-  if (!envelope.proof || envelope.proof.protocol !== "groth16" || envelope.proof.curve !== "bn128") {
-    return false;
-  }
+  if (!isGroth16Proof(envelope.proof)) return false;
   let vk;
   try {
     vk = artifactVk();
@@ -42,5 +63,10 @@ export async function verify(envelope, options = {}) {
     if (error instanceof ProofError) return false;
     throw error;
   }
-  return enqueueSnark(() => snarkjs.groth16.verify(vk, envelope.publicSignals, envelope.proof));
+  try {
+    const ok = await enqueueSnark(() => snarkjs.groth16.verify(vk, envelope.publicSignals, envelope.proof));
+    return ok === true;
+  } catch {
+    return false;
+  }
 }

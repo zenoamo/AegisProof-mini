@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import fs from "node:fs";
 import path from "node:path";
+import { parseJsonStrict } from "../../../../src/json.js";
+import { readRegularFile } from "../../../../src/integrity/safe-read.js";
 import {
   ARTIFACTS,
   MANIFEST_REL,
@@ -19,23 +20,7 @@ function fail(message) {
 }
 
 function readOpened(filePath, maxBytes) {
-  let fd;
-  try {
-    fd = fs.openSync(filePath, "r");
-    const info = fs.fstatSync(fd);
-    if (!info.isFile() || info.size <= 0 || (maxBytes !== undefined && info.size > maxBytes)) {
-      return { status: "invalid-size" };
-    }
-    const bytes = Buffer.alloc(info.size);
-    const read = fs.readSync(fd, bytes, 0, info.size, 0);
-    if (read !== info.size) return { status: "invalid-size" };
-    return { status: "ok", bytes };
-  } catch (err) {
-    if (err && err.code === "ENOENT") return { status: "missing" };
-    throw err;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
+  return readRegularFile(filePath, maxBytes);
 }
 
 export async function checkIntegrity(root = PROJECT_ROOT) {
@@ -58,7 +43,7 @@ export async function checkIntegrity(root = PROJECT_ROOT) {
 
   let manifest;
   try {
-    manifest = JSON.parse(manifestBytes.toString("utf8"));
+    manifest = parseJsonStrict(manifestBytes.toString("utf8"));
   } catch {
     fail("manifest.json を解釈できません");
   }
@@ -84,6 +69,7 @@ export async function checkIntegrity(root = PROJECT_ROOT) {
 
   const checked = {};
   const sizes = {};
+  const artifactBytes = {};
   for (const name of expectedNames) {
     const recorded = manifest.artifacts[name];
     if (typeof recorded !== "string" || !HEX64.test(recorded)) {
@@ -96,6 +82,7 @@ export async function checkIntegrity(root = PROJECT_ROOT) {
     if (actual !== recorded) fail(`${name} の SHA-256 が manifest と一致しません`);
     checked[name] = actual;
     sizes[name] = opened.bytes.length;
+    artifactBytes[name] = opened.bytes;
   }
 
   if (manifest.files !== undefined) {
@@ -119,7 +106,9 @@ export async function checkIntegrity(root = PROJECT_ROOT) {
   return {
     version: manifest.version,
     artifacts: checked,
+    artifactBytes,
     manifest,
+    manifestBytes,
     manifestSha256: actualManifestHash,
   };
 }

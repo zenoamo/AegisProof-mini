@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-pragma solidity >=0.7.0 <0.9.0;
+pragma solidity 0.8.24;
 
 import "./Groth16Verifier.sol";
 
@@ -25,11 +25,11 @@ contract AegisProofMiniSepolia is Groth16Verifier {
 
     /// @notice Records one Groth16 check. A read-only caller should use verifyProof.
     /// @dev verifyProof returns from inline assembly, so this function staticcalls it
-    ///      and then stores the bool. There is no replay nonce. A later call overwrites
-    ///      lastCommitment, lastValid, and lastSender, including when the proof is false.
+    ///      and then stores the bool only when the proof is valid. An invalid proof
+    ///      returns false and leaves lastCommitment, lastValid, and lastSender unchanged.
+    ///      There is no replay nonce: this one-signal statement does not bind a subject.
     ///      Calldata that does not match uint[2], uint[2][2], uint[2], uint[1] reverts
-    ///      in the ABI decoder and does not change state. A public signal outside the
-    ///      BN254 scalar field makes verifyProof return false; this function still records it.
+    ///      in the ABI decoder and does not change state.
     /// @param pubSignals The single public commitment.
     /// @return valid True only when verifyProof accepts this proof and commitment.
     function verifyAndRecord(
@@ -43,9 +43,12 @@ contract AegisProofMiniSepolia is Groth16Verifier {
         );
         require(ok && data.length >= 32, "verify call failed");
         valid = abi.decode(data, (bool));
+        if (!valid) {
+            return false;
+        }
         lastCommitment = pubSignals[0];
-        lastValid = valid;
+        lastValid = true;
         lastSender = msg.sender;
-        emit VerificationRecorded(pubSignals[0], valid, msg.sender);
+        emit VerificationRecorded(pubSignals[0], true, msg.sender);
     }
 }

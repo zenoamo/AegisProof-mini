@@ -2,6 +2,25 @@ pragma circom 2.2.2;
 
 include "poseidon.circom";
 include "bitify.circom";
+include "comparators.circom";
+
+template FeatureRange() {
+    signal input in;
+    signal shifted;
+    shifted <== in + 4;
+    component bits = Num2Bits(4);
+    bits.in <== shifted;
+    component upper = LessEqThan(4);
+    upper.in[0] <== shifted;
+    upper.in[1] <== 8;
+    upper.out === 1;
+}
+
+template Signed32() {
+    signal input in;
+    component bits = Num2Bits(32);
+    bits.in <== in + 2147483648;
+}
 
 // Zero-Knowledge Learning v3: threshold-only public accuracy.
 //
@@ -54,9 +73,23 @@ template ZeroKnowledgeLearningV3() {
     signal input trainThreshold;
     signal input testThreshold;
 
-    // Labels are exactly +1 or -1.
-    for (var i = 0; i < N; i++) { y[i] * y[i] === 1; }
-    for (var i = 0; i < M; i++) { ty[i] * ty[i] === 1; }
+    // Labels are exactly +1 or -1. Features stay in [-4, 4].
+    component trainFeatureRange[N][D];
+    component testFeatureRange[M][D];
+    for (var i = 0; i < N; i++) {
+        y[i] * y[i] === 1;
+        for (var j = 0; j < D; j++) {
+            trainFeatureRange[i][j] = FeatureRange();
+            trainFeatureRange[i][j].in <== x[i][j];
+        }
+    }
+    for (var i = 0; i < M; i++) {
+        ty[i] * ty[i] === 1;
+        for (var j = 0; j < D; j++) {
+            testFeatureRange[i][j] = FeatureRange();
+            testFeatureRange[i][j].in <== tx[i][j];
+        }
+    }
 
     // Import-free: initial weights are zero, fixed by the circuit.
     for (var j = 0; j < D; j++) { w[0][j] === 0; }
@@ -68,6 +101,9 @@ template ZeroKnowledgeLearningV3() {
     signal gradProd[T][N][D];
     signal grad[T][D];
     component remainderBits[T][D];
+    component quotientRange[T][D];
+    component gradRange[T][D];
+    component weightRange[T][D];
 
     for (var t = 0; t < T; t++) {
         for (var i = 0; i < N; i++) {
@@ -90,7 +126,13 @@ template ZeroKnowledgeLearningV3() {
             grad[t][j] === 512 * q[t][j] + r[t][j];
             remainderBits[t][j] = Num2Bits(9);
             remainderBits[t][j].in <== r[t][j];
+            quotientRange[t][j] = Signed32();
+            quotientRange[t][j].in <== q[t][j];
+            gradRange[t][j] = Signed32();
+            gradRange[t][j].in <== grad[t][j];
             w[t + 1][j] === w[t][j] - q[t][j];
+            weightRange[t][j] = Signed32();
+            weightRange[t][j].in <== w[t + 1][j];
         }
     }
 
@@ -116,6 +158,12 @@ template ZeroKnowledgeLearningV3() {
     }
     component trainThresholdBits = Num2Bits(7);
     trainThresholdBits.in <== trainSum - trainThreshold;
+    component trainThresholdRange = Num2Bits(7);
+    trainThresholdRange.in <== trainThreshold;
+    component trainThresholdUpper = LessEqThan(7);
+    trainThresholdUpper.in[0] <== trainThreshold;
+    trainThresholdUpper.in[1] <== 64;
+    trainThresholdUpper.out === 1;
 
     signal testScoreProd[M][D];
     signal testMargin[M];
@@ -138,6 +186,12 @@ template ZeroKnowledgeLearningV3() {
     }
     component testThresholdBits = Num2Bits(8);
     testThresholdBits.in <== testSum - testThreshold;
+    component testThresholdRange = Num2Bits(8);
+    testThresholdRange.in <== testThreshold;
+    component testThresholdUpper = LessEqThan(8);
+    testThresholdUpper.in[0] <== testThreshold;
+    testThresholdUpper.in[1] <== 128;
+    testThresholdUpper.out === 1;
 
     // ---- Commitments ----
     // Each sample is packed into one field element (features offset by
@@ -148,7 +202,7 @@ template ZeroKnowledgeLearningV3() {
         var mult = 1;
         for (var j = 0; j < D; j++) {
             p += (x[i][j] + 4) * mult;
-            mult *= 8;
+            mult *= 9;
         }
         // (y + 1) / 2 is the label bit; 2 * packed keeps it integral.
         trainPacked[i] <== 2 * p + (y[i] + 1) * mult;
@@ -173,7 +227,7 @@ template ZeroKnowledgeLearningV3() {
         var mult = 1;
         for (var j = 0; j < D; j++) {
             p += (tx[i][j] + 4) * mult;
-            mult *= 8;
+            mult *= 9;
         }
         testPacked[i] <== 2 * p + (ty[i] + 1) * mult;
     }

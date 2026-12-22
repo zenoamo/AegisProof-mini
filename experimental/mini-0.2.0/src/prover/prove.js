@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as snarkjs from "snarkjs";
-import { ARTIFACTS, PROJECT_ROOT, PUBLIC_SIGNALS, SCHEMA, VERSION } from "../constants.js";
+import { PROJECT_ROOT, PUBLIC_SIGNALS, SCHEMA, VERSION } from "../constants.js";
 import { InputError, ProofError } from "../errors.js";
 import { isCanonicalFieldString, parseFieldElement } from "../field.js";
 import { checkIntegrity } from "../integrity/check.js";
-import { enqueueSnark } from "../snark-runtime.js";
+import { enqueueProve } from "../snark-runtime.js";
 import { statementFromParts } from "../statement.js";
 
 const INPUT_KEYS = new Set([
@@ -27,31 +28,6 @@ const silentLogger = {
   error() {},
 };
 
-async function withoutWitnessLogs(task) {
-  const previous = {
-    log: console.log,
-    info: console.info,
-    debug: console.debug,
-    error: console.error,
-    warn: console.warn,
-  };
-  const sink = () => {};
-  console.log = sink;
-  console.info = sink;
-  console.debug = sink;
-  console.error = sink;
-  console.warn = sink;
-  try {
-    return await task();
-  } finally {
-    console.log = previous.log;
-    console.info = previous.info;
-    console.debug = previous.debug;
-    console.error = previous.error;
-    console.warn = previous.warn;
-  }
-}
-
 function requireField(input, name) {
   if (!Object.hasOwn(input, name)) throw new InputError(`${name} がありません`);
   return parseFieldElement(input[name], name).toString();
@@ -69,11 +45,15 @@ function parseWitness(input) {
   for (const key of Object.keys(input)) {
     if (!INPUT_KEYS.has(key)) throw new InputError("入力に未知のフィールドがあります");
   }
+  const policyId = requireField(input, "policyId");
+  const epoch = requireField(input, "epoch");
+  if (BigInt(policyId) > (1n << 128n) - 1n) throw new InputError("policyId が許可された範囲外です");
+  if (BigInt(epoch) > (1n << 64n) - 1n) throw new InputError("epoch が許可された範囲外です");
   return {
     secret: requireField(input, "secret"),
     context: requireField(input, "context"),
-    policyId: requireField(input, "policyId"),
-    epoch: requireField(input, "epoch"),
+    policyId,
+    epoch,
     commitment: optionalField(input, "commitment"),
     nullifier: optionalField(input, "nullifier"),
     contextHash: optionalField(input, "contextHash"),
@@ -122,24 +102,25 @@ function witnessForCircuit(parsed, expected) {
 }
 
 async function proveUnlocked(parsed, root) {
-  await checkIntegrity(root);
+  const integrity = await checkIntegrity(root);
   const expected = await statementFromParts({
     secret: BigInt(parsed.secret),
     context: BigInt(parsed.context),
     policyId: BigInt(parsed.policyId),
     epoch: BigInt(parsed.epoch),
   });
-  const wasmPath = path.join(root, ARTIFACTS["circuit.wasm"]);
-  const zkeyPath = path.join(root, ARTIFACTS["circuit.zkey"]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aegisproof-mini-020-prove-"));
+  const wasmPath = path.join(dir, "circuit.wasm");
+  const zkeyPath = path.join(dir, "circuit.zkey");
+  fs.writeFileSync(wasmPath, integrity.artifactBytes["circuit.wasm"]);
+  fs.writeFileSync(zkeyPath, integrity.artifactBytes["circuit.zkey"]);
   let generated;
   try {
-    generated = await withoutWitnessLogs(() =>
-      snarkjs.groth16.fullProve(
-        witnessForCircuit(parsed, expected),
-        wasmPath,
-        zkeyPath,
-        silentLogger,
-      ),
+    generated = await snarkjs.groth16.fullProve(
+      witnessForCircuit(parsed, expected),
+      wasmPath,
+      zkeyPath,
+      silentLogger,
     );
   } catch (err) {
     const raw = String(err && err.message ? err.message : "");
@@ -147,6 +128,8 @@ async function proveUnlocked(parsed, root) {
       throw new ProofError("制約を満たさない入力です", "CONSTRAINT");
     }
     throw new ProofError("証明の生成に失敗しました");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
   return toEnvelope(generated.proof, generated.publicSignals, expected.publicSignals);
 }
@@ -154,7 +137,7 @@ async function proveUnlocked(parsed, root) {
 export function prove(input, root = PROJECT_ROOT) {
   try {
     const parsed = parseWitness(input);
-    return enqueueSnark(() => proveUnlocked(parsed, root));
+    return enqueueProve(() => proveUnlocked(parsed, root));
   } catch (err) {
     return Promise.reject(err);
   }

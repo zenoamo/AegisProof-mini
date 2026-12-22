@@ -59,7 +59,7 @@ production AegisProof v2 system.
 
 ## 3. What does it prove?
 
-ルートのプロトコルバージョンは `aegisproof-mini-0.1.0`、証明封筒のスキーマは `aegisproof-mini-public-signals-v1` です。公開信号は `commitment` 1 個で、`Poseidon(secret)` です。
+ルートのプロトコルバージョンは `aegisproof-mini-0.1.0`、証明封筒のスキーマは `aegisproof-mini-public-signals-v1` です。公開信号は `commitment` 1 個で、`Poseidon(secret)` です。このステートメントが示すのは、その commitment の原像を知っていることだけです。主体の認証、資格判定、context 束縛、リプレイ耐性は含みません。同じ証明は何度でも検証できます。
 
 次の 5 信号は `experimental/mini-0.2.0` のプロトコルです。バージョンは `aegisproof-mini-0.2.0`、スキーマは `aegisproof-mini-public-signals-v2` です。ルートの検証器はこの封筒を受理しません。
 
@@ -219,7 +219,7 @@ tests/                        正常系、異常系、改ざん、ML-DSA
 fixtures/                     公開スキーマの例。秘密は置いていない
 experimental/sepolia/         Sepolia 上で同じ Groth16 検証を実行する拡張
 docs/                         アーキテクチャ、脅威モデル、再現性、Sepolia
-.github/workflows/ci.yml      ビルドを含む CI
+.github/workflows/ci.yml      コミット済み成果物を検査する CI。build は実行しない
 .github/workflows/codeql.yml  CodeQL。暗号健全性の検査ではない
 .github/workflows/crypto-security.yml  コミット済み成果物の鍵、改ざん、ML-DSA、Sepolia ローカルテスト
 ```
@@ -236,13 +236,14 @@ npm run integrity
 
 開発用セレモニーをやり直す場合は `npm run build` です。circom `2.2.3` が PATH に無いとき、ビルドは `tools/circom-2.2.3-sha256.json` の公式バイナリを取得して SHA-256 を確認します。ビルドは新しい zkey と verification key と manifest を書くので、下のスナップショットハッシュは変わります。`artifacts/baseline.json` はビルドでは更新しません。
 
-証明と検証のコマンドは次です。秘密の具体値はここに書きません。`commit` は公開 commitment だけを標準出力へ出します。`--secret` はプロセス一覧から見えることがある、と CLI が警告します。入力 JSON はコミットしないでください。
+証明と検証のコマンドは次です。秘密の具体値はここに書きません。`commit` は公開 commitment だけを標準出力へ出します。secret は `--secret-file` から読み、プロセス引数の `--secret` は拒否します。入力 JSON はコミットしないでください。
 
 ```bash
 node src/cli/index.js --help
 node src/cli/index.js --version
 node src/cli/index.js prove --input input.json
 node src/cli/index.js verify --proof proof.json
+node src/cli/index.js verify --proof proof.json --production --public-key trusted-public.json --signature manifest.sig
 node src/cli/index.js verify-artifacts
 node src/cli/index.js inspect
 node src/cli/index.js doctor
@@ -261,7 +262,7 @@ node src/cli/index.js doctor
 `commit`、`sign`、`authenticity`、`key-info`、`keys-check` は同じ入口に残しています。
 
 ```bash
-node src/cli/index.js commit --secret <decimal>
+node src/cli/index.js commit --secret-file secret.txt
 ```
 
 `input.json` の形は次です。値は正規化された 10 進文字列です。`commitment`、`nullifier`、`contextHash` は省くと実装が計算します。渡した場合は、計算結果と一致しないと回路が拒否します。
@@ -297,7 +298,10 @@ verification_key.json
 1. `manifest.sha256` が `manifest.json` のバイト列と一致しない
 2. manifest の version、Groth16 / BN254、`ceremony.production: false`、成果物名の集合が実装と違う
 3. 各ファイルの SHA-256 が manifest の記録と違う
-4. `files` があるとき、記録された path、SHA-256、バイト数がファイルと違う
+4. `circuit/main.circom` の SHA-256 が固定値と違う
+5. `files` があるとき、記録された path、SHA-256、バイト数がファイルと違う
+
+検査はシンボリックリンクを拒否し、開いたファイル記述子から読んだバイト列をその後の証明・検証に使います。
 
 `prove` と `verify` と `verify-artifacts` と `integrity` と `sign` はこの検査を通りません。不一致のときは処理を止めます。検査を外すフラグはありません。CLI の完全性失敗は終了コード 2 です。`verify-artifacts` は `integrity` と同じ検査です。
 
@@ -309,7 +313,7 @@ verification_key.json
 
 ML-DSA-87 は任意の真正性レイヤです。Groth16 の `verify` の一部ではありません。`verify` が成功しても、ML-DSA 署名が付いていることにはなりません。
 
-署名対象は、成果物ハッシュをキー名でソートした JSON の UTF-8 に対する SHA-256 ダイジェストです。署名コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` を呼びます。
+署名対象は `manifest.json` のバイト列の SHA-256 です。署名コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` を呼びます。`verifyAuthenticated` は、信頼した公開鍵とこの署名が揃わない限り失敗します。
 
 ```bash
 node src/cli/index.js sign \
@@ -334,14 +338,15 @@ node src/cli/index.js authenticity \
 - Groth16 の検証は、その verification key の下での検査です。鍵の生成過程を本番水準で信頼できるとはみなせません。検証の数学と、セレモニーへの信頼は別です。
 - 依存パッケージの固定は `package-lock.json` です。manifest の対象に `node_modules` は入っていません。
 - ML-DSA の公開鍵は呼び出し側が渡します。このリポジトリに PKI はありません。
-- `commit --secret` は、秘密がプロセス一覧から見えることがあると標準エラーへ警告します。
+- `commit --secret` は拒否し、secret は `--secret-file` からのみ読みます。
 - 証明生成は witness ファイルを書きません。秘密は `proof.json` のフィールドにしません。
 
 ## 13. Known limitations
 
 - AegisProof-mini currently uses a single-contributor development ceremony. production-grade MPC ceremony ではなく、toxic waste の破棄は独立に検証できません。SHA-256 と ML-DSA-87 はこの setup assumption を消しません。
 - SHA-256 層は、manifest とファイルをまとめて置き換える攻撃者に対して、外部の真正性を作りません。
-- ML-DSA-87 の検証は任意です。`verify` は署名を見ません。
+- 開発モードの `verify` は署名を見ません。本番モードは `AEGISPROOF_MODE=production` または `--production` で、外部の ML-DSA-87 公開鍵と署名が無いと失敗します。詳細は [docs/TRUST_ANCHOR.md](docs/TRUST_ANCHOR.md) です。
+- ルートの 0.1.0 証明は Poseidon 原像の知識だけを示します。主体認証、コンテキスト束縛、リプレイ防止はしません。
 - ハードウェア TEE もリモートアテステーションも、このリポジトリにはありません。`experimental/local-tee/` は通常の Node.js プロセスで、`hardwareIsolation` と `remoteAttestation` は false です。
 - ルートの mini 検証器は、`commitment` 1 個以外を拒否します。5 信号、30 個の無名信号、FrozenCore 実験回路の封筒は、直下の鍵では通りません。
 - 実験用 30 信号回路は `frozencore/` にあり、別の開発用セレモニーです。期限、失効根、承認コミットメント、ZKVM コミットメント、アテステーションコミットメントは、それぞれの外部検証を行いません。詳細は [frozencore/SPEC.md](frozencore/SPEC.md) です。
@@ -393,7 +398,7 @@ verification_key.json     b8242de2d49d00093709760c497c241e73429e35ceec4541800435
 manifest.json             94daf00e3ae4363449ca6b105b427f262aaef74120967339e431e7ae2b4f89bf
 ```
 
-CI（`.github/workflows/ci.yml`）は Node.js 22 で `npm ci`、`npm run keys:check`、`npm run sepolia:test`、正常系、異常系、改ざん検知、ML-DSA、`npm run integrity`、世代分離、local-tee、`npm run test:mini-0.2.0`、`npm run test:frozencore` を実行します。`npm run build` は呼びません。
+CI（`.github/workflows/ci.yml`）は Node.js 22 で `npm ci`、`npm run keys:check`、`npm run sepolia:test`、`npm test`、正常系、異常系、改ざん検知、ML-DSA、`npm run integrity`、世代分離、local-tee、`npm run test:mini-0.2.0`、`npm run test:mini-0.2.0:contracts`、`npm run test:frozencore`、generation-checks を実行します。`npm run build` は呼びません。
 
 `.github/workflows/crypto-security.yml` は build しません。チェックアウトした成果物に対して `keys:check`、integrity、正常系、異常系、改ざん、ML-DSA、世代分離、local-tee、frozencore、`npm run sepolia:test`、依存関係 audit を実行します。Sepolia へのデプロイはしません。これらの追加テストは、そのソースがチェックアウトされたコミットに含まれているときにだけ実行できます。`.github/workflows/codeql.yml` は JavaScript / TypeScript と GitHub Actions の一般的な検査です。CodeQL の成功は、Groth16、成果物完全性、ML-DSA-87 の成功を意味しません。層の対応は [SECURITY.md](SECURITY.md) にあります。
 

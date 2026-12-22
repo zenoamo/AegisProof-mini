@@ -91,7 +91,7 @@ const hash = (values) =>
   poseidon.F.toObject(poseidon(values.map((v) => field(v))));
 const pack = ({ x, y }) => {
   let p = 0n, mult = 1n;
-  for (let j = 0; j < D; j++) { p += BigInt(x[j] + 4) * mult; mult *= 8n; }
+  for (let j = 0; j < D; j++) { p += BigInt(x[j] + 4) * mult; mult *= 9n; }
   return 2n * p + BigInt(y + 1) * mult;
 };
 const dataCommitment = hash([...train.map(pack), salt]);
@@ -161,6 +161,7 @@ const input = {
 const wtnsPath = path.join(buildDir, "witness.wtns");
 await snarkjs.wtns.calculate(input, wasm, wtnsPath);
 const witness = (await snarkjs.wtns.exportJson(wtnsPath)).map(BigInt);
+if (fs.existsSync(wtnsPath)) fs.rmSync(wtnsPath, { force: true });
 lap(`witness: ${witness.length} wires`);
 
 // Additive shares mod r.  Wire 0 (constant 1) and public wires are
@@ -544,7 +545,7 @@ function mpcWitnessExtension() {
     let mult = 1n;
     for (let j = 0; j < D; j++) {
       acc = sAdd(acc, sMulConst(sAddConst(xS[i][j], 4n), 2n * mult));
-      mult *= 8n;
+      mult *= 9n;
     }
     acc = sAdd(acc, sMulConst(sAddConst(yS[i], 1n), mult));
     setWire(`main.packed[${i}]`, acc, "mpcComputed");

@@ -27,7 +27,7 @@ const modelSalt = 987654321n;
 // Learning rule, from zero initial weights: w = sum_i y_i * x_i.
 const w = [0, 1].map((j) => X.reduce((acc, xi, i) => acc + Y[i] * xi[j], 0));
 const margins = X.map((xi, i) => Y[i] * (w[0] * xi[0] + w[1] * xi[1]));
-console.log(`learned weights (private): [${w}]  margins: [${margins}]`);
+console.log("learned weights and margins stay private");
 
 const poseidon = await buildPoseidon();
 const hash = (values) =>

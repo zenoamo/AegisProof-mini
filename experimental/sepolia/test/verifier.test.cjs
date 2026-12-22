@@ -91,14 +91,18 @@ describe("AegisProofMiniSepolia", function () {
     assert.equal(await verifier.lastSender(), receipt.from);
   });
 
-  it("overwrites state when a later proof is rejected", async function () {
+  it("does not update state when a later proof is rejected", async function () {
     const { pA, pB, pC, pubSignals } = sample.args;
+    const beforeCommitment = await verifier.lastCommitment();
+    const beforeValid = await verifier.lastValid();
+    const beforeSender = await verifier.lastSender();
     const tampered = [bumpHex(pubSignals[0])];
     const tx = await verifier.verifyAndRecord(pA, pB, pC, tampered);
     const receipt = await tx.wait();
     assert.equal(receipt.status, 1);
-    assert.equal(await verifier.lastValid(), false);
-    assert.equal(await verifier.lastCommitment(), BigInt(tampered[0]));
+    assert.equal(await verifier.lastValid(), beforeValid);
+    assert.equal(await verifier.lastCommitment(), beforeCommitment);
+    assert.equal(await verifier.lastSender(), beforeSender);
   });
 
   it("records the same valid proof again", async function () {

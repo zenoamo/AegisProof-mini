@@ -6,6 +6,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import {
   ARTIFACTS,
+  BASELINE_REL,
   MANIFEST_REL,
   MANIFEST_SHA_REL,
   MAX_INPUT_BYTES,
@@ -20,11 +21,14 @@ import { AuthenticityError, InputError, IntegrityError, ProofError } from "../er
 import { poseidonCommitment } from "../commitment.js";
 import { parseFieldElement } from "../field.js";
 import { checkIntegrity } from "../integrity/check.js";
+import { trustAnchorDigest } from "../integrity/hash.js";
+import { resolveMode } from "../mode.js";
 import { checkArtifactBinding, checkKeyBinding } from "../integrity/keys.js";
+import { parseJsonStrict } from "../json.js";
+import { readRegularFile } from "../integrity/safe-read.js";
 import { proveToFile } from "../prover/prove.js";
 import { verify } from "../verifier/verify.js";
 import {
-  digestArtifacts,
   fromHex,
   generateKeyPair,
   signDigest,
@@ -37,8 +41,22 @@ const PROTECTED = new Set([
   ...Object.values(ARTIFACTS),
   MANIFEST_REL,
   "artifacts/manifest.sha256",
+  "artifacts/baseline.json",
   "circuit/main.circom",
 ]);
+
+const PROTECTED_PREFIXES = [
+  "src/",
+  "circuit/",
+  "keys/",
+  "artifacts/",
+  "docs/",
+  "scripts/",
+  "tests/",
+  "experimental/",
+  "frozencore/",
+  ".github/",
+];
 
 function helpText() {
   return `aegis ${VERSION}
@@ -48,8 +66,8 @@ function helpText() {
 使い方:
   aegis --help
   aegis --version
-  aegis prove --input <file> [--output <file>]
-  aegis verify --proof <file>
+  aegis prove --input <file> [--output <file>] [--production --public-key <file> --signature <file>]
+  aegis verify --proof <file> [--production --public-key <file> --signature <file>]
   aegis verify-artifacts
   aegis inspect
   aegis doctor
@@ -68,7 +86,7 @@ function helpText() {
   key-info
   keys-check
   test
-  commit --secret <decimal>
+  commit --secret-file <file>
   sign --public-key-out <file> --signature-out <file> [--secret-key-out <file>]
   authenticity --public-key <file> --signature <file>
 `;
@@ -88,15 +106,10 @@ function options(args, spec) {
 }
 
 function readJson(file, maxBytes, invalidMessage) {
-  let stat;
+  const opened = readRegularFile(file, maxBytes);
+  if (opened.status !== "ok") fail(invalidMessage, 4);
   try {
-    stat = fs.statSync(file);
-  } catch {
-    fail(invalidMessage, 4);
-  }
-  if (stat.size <= 0 || stat.size > maxBytes) fail(invalidMessage, 4);
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    return parseJsonStrict(opened.bytes.toString("utf8"));
   } catch {
     fail(invalidMessage, 4);
   }
@@ -149,6 +162,27 @@ function assertSafeOutput(file) {
   if (blocked.includes(target) || target === pathIdentity(PROJECT_ROOT)) {
     fail("保護された成果物パスへは出力できません", 4);
   }
+  const rootIdentity = pathIdentity(PROJECT_ROOT);
+  const rootPrefix = rootIdentity.endsWith(path.sep) ? rootIdentity : `${rootIdentity}${path.sep}`;
+  if (target === rootIdentity || target.startsWith(rootPrefix)) {
+    const relative = path.relative(PROJECT_ROOT, path.resolve(file)).replaceAll("\\", "/");
+    if (PROTECTED_PREFIXES.some((prefix) => relative === prefix.slice(0, -1) || relative.startsWith(prefix))) {
+      fail("保護された成果物パスへは出力できません", 4);
+    }
+    if (fs.existsSync(path.resolve(file))) {
+      fail("リポジトリ内の既存ファイルは上書きできません", 4);
+    }
+  }
+}
+
+function assertSafeSecretOutput(file) {
+  assertSafeOutput(file);
+  if (!file.endsWith(".mldsa.sk")) fail("秘密鍵の出力先は .mldsa.sk で終わる必要があります", 4);
+  const resolved = path.resolve(file);
+  const relative = path.relative(PROJECT_ROOT, resolved);
+  if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) {
+    fail("秘密鍵はリポジトリの外へ書いてください", 4);
+  }
 }
 
 function samePath(left, right) {
@@ -164,14 +198,21 @@ async function commandProve(args) {
   const flags = options(args, {
     input: { type: "string" },
     output: { type: "string" },
+    production: { type: "boolean" },
+    "public-key": { type: "string" },
+    signature: { type: "string" },
   });
   if (!flags.input) fail(helpText(), 4);
   const output = flags.output ?? path.resolve(process.cwd(), "proof.json");
   if (samePath(flags.input, output)) fail("入力と出力に同じパスは使えません", 4);
   assertSafeOutput(output);
   const input = readJson(flags.input, MAX_INPUT_BYTES, "入力JSONを解釈できません");
+  const production = flags.production === true || resolveMode() === "production";
+  const optionsForProve = production
+    ? { mode: "production", trust: loadTrustMaterial(flags) }
+    : { mode: "development" };
   try {
-    await proveToFile(input, output);
+    await proveToFile(input, output, PROJECT_ROOT, optionsForProve);
   } catch (err) {
     if (err instanceof IntegrityError) fail(err.message, 2);
     if (err instanceof InputError || err instanceof ProofError) fail(err.message, 3);
@@ -180,12 +221,35 @@ async function commandProve(args) {
   console.log(`証明を書きました: ${output}`);
 }
 
+function loadTrustMaterial(flags) {
+  if (!flags["public-key"] || !flags.signature) fail("本番モードでは --public-key と --signature が必要です", 4);
+  return {
+    publicKey: readJson(flags["public-key"], MAX_INPUT_BYTES, "公開鍵JSONを解釈できません"),
+    signature: readJson(flags.signature, MAX_PROOF_BYTES, "署名JSONを解釈できません"),
+  };
+}
+
+function currentTrustDigest(integrity) {
+  const baseline = readRegularFile(path.join(PROJECT_ROOT, BASELINE_REL));
+  if (baseline.status !== "ok") fail("baseline.json を読めません", 2);
+  return trustAnchorDigest(integrity.manifestBytes, baseline.bytes);
+}
+
 async function commandVerify(args) {
-  const flags = options(args, { proof: { type: "string" } });
+  const flags = options(args, {
+    proof: { type: "string" },
+    production: { type: "boolean" },
+    "public-key": { type: "string" },
+    signature: { type: "string" },
+  });
   if (!flags.proof) fail(helpText(), 4);
   const envelope = readJson(flags.proof, MAX_PROOF_BYTES, "証明JSONを解釈できません");
+  const production = flags.production === true || resolveMode() === "production";
+  const optionsForVerify = production
+    ? { mode: "production", trust: loadTrustMaterial(flags) }
+    : { mode: "development" };
   try {
-    const ok = await verify(envelope);
+    const ok = await verify(envelope, PROJECT_ROOT, optionsForVerify);
     if (ok !== true) fail("検証に失敗しました", 1);
   } catch (err) {
     if (err instanceof IntegrityError) fail(err.message, 2);
@@ -388,12 +452,17 @@ function commandTest(args) {
 }
 
 async function commandCommit(args) {
-  const flags = options(args, { secret: { type: "string" } });
-  if (!flags.secret) fail(helpText(), 4);
-  console.error("警告: --secret はプロセス一覧から見えることがあります。実験用です。");
+  const flags = options(args, {
+    secret: { type: "string" },
+    "secret-file": { type: "string" },
+  });
+  if (flags.secret) fail("secret はプロセス引数では受け取りません。--secret-file を使ってください", 4);
+  if (!flags["secret-file"]) fail(helpText(), 4);
+  const opened = readRegularFile(flags["secret-file"], MAX_INPUT_BYTES);
+  if (opened.status !== "ok") fail("secret ファイルを読めません", 4);
   let secret;
   try {
-    secret = parseFieldElement(flags.secret, "secret");
+    secret = parseFieldElement(opened.bytes.toString("utf8").trim(), "secret");
   } catch (err) {
     if (err instanceof InputError) fail(err.message, 4);
     fail("commitment の計算に失敗しました", 4);
@@ -402,10 +471,29 @@ async function commandCommit(args) {
   process.stdout.write(`${commitment}\n`);
 }
 
+function restrictSecretFile(file) {
+  if (process.platform === "win32") {
+    const user = process.env.USERNAME;
+    if (!user) fail("秘密鍵ファイルの ACL を設定できません", 5);
+    const result = spawnSync("icacls", [file, "/inheritance:r", "/grant:r", `${user}:(R,W)`], {
+      windowsHide: true,
+      encoding: "utf8",
+    });
+    if (result.status !== 0) fail("秘密鍵ファイルの ACL を設定できません", 5);
+    return;
+  }
+  fs.chmodSync(file, 0o600);
+}
+
 function writeJson(file, value) {
   assertSafeOutput(file);
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+}
+
+function writeSecretJson(file, value) {
+  writeJson(file, value);
+  restrictSecretFile(file);
 }
 
 async function commandSign(args) {
@@ -423,7 +511,7 @@ async function commandSign(args) {
     fail("完全性検証に失敗しました", 2);
   }
   const { secretKey, publicKey } = generateKeyPair();
-  const digest = digestArtifacts(integrity.manifest.artifacts);
+  const digest = currentTrustDigest(integrity);
   let signature;
   try {
     signature = signDigest(secretKey, digest);
@@ -443,7 +531,8 @@ async function commandSign(args) {
     signature: toHex(signature),
   });
   if (flags["secret-key-out"]) {
-    writeJson(flags["secret-key-out"], {
+    assertSafeSecretOutput(flags["secret-key-out"]);
+    writeSecretJson(flags["secret-key-out"], {
       algorithm: ML_DSA_ALGORITHM,
       secretKey: toHex(secretKey),
     });
@@ -476,7 +565,7 @@ async function commandAuthenticity(args) {
   }
   let ok = false;
   try {
-    const digest = digestArtifacts(integrity.manifest.artifacts);
+    const digest = currentTrustDigest(integrity);
     const publicKey = fromHex(publicKeyFile.publicKey, ml_dsa87.lengths.publicKey);
     const signature = fromHex(signatureFile.signature, ml_dsa87.lengths.signature);
     if (signatureFile.digest !== toHex(digest)) ok = false;

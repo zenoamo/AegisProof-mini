@@ -34,10 +34,10 @@ Verifier
 | --- | --- | --- |
 | Cryptographic proof | Groth16 / BN254 | 同梱の verification key の下で、公開 `commitment` に対する証明が受理された |
 | Artifact integrity | SHA-256 manifest | 手元の wasm、r1cs、zkey、verification key、manifest が、記録されたハッシュと一致する |
-| Artifact authenticity | ML-DSA-87 | 成果物ハッシュ一覧のダイジェストが、呼び出し側の渡した公開鍵の署名と一致する |
+| Artifact authenticity | ML-DSA-87 | `manifest.json` と `baseline.json` の信頼アンカーダイジェストが、呼び出し側の渡した公開鍵の署名と一致する |
 | On-chain verification | Ethereum Sepolia | 同じ Groth16 検証を、テストネット上の Solidity verifier が実行した |
 
-`prove` は `verify` を呼ばず、`verify` は証明を作りません。`verify` は ML-DSA を呼びません。Sepolia のコントラクトは SHA-256 も ML-DSA-87 も実行しません。
+`prove` は `verify` を呼ばず、`verify` は証明を作りません。開発モードの `verify` は ML-DSA を呼びません。本番モードの `verify` は、外部から渡した公開鍵で manifest と baseline の署名を fail-closed で見ます。Sepolia のコントラクトは SHA-256 も ML-DSA-87 も実行しません。
 
 ## Integrity
 
@@ -64,7 +64,7 @@ SHA-256 manifest は、ファイルのバイト列が記録と一致するかを
 
 ## Authenticity
 
-`src/authenticity/mldsa.js` は任意の artifact authenticity layer です。署名対象は、成果物ハッシュをキー名でソートした JSON の UTF-8 に対する SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` `0.7.1` の `ml_dsa87` です。
+`src/authenticity/mldsa.js` は artifact authenticity layer です。CLI と本番モードの署名対象は `trustAnchorDigest(manifestBytes, baselineBytes)` です。コンテキストは既存の `aegisproof-mini/manifest-authenticity/v1` のままです。実装は `@noble/post-quantum` `0.7.1` の `ml_dsa87` です。詳細は [TRUST_ANCHOR.md](TRUST_ANCHOR.md) です。
 
 このリポジトリは信頼する ML-DSA 公開鍵を同梱していません。どの鍵を信頼するかはツールの外です。ML-DSA-87 は証明方式の置換ではありません。
 
@@ -82,9 +82,9 @@ Ethereum Sepolia
 
 デプロイ記録の `AegisProofMiniSepolia` は、変更していない `Groth16Verifier.sol` を継承します。`publicSignalCount()` は 1 です。`experimental/sepolia/deployments/sepolia.json` の `publicSignalCount` も 1 です。この記録はチェーンを再照会した結果ではありません。
 
-未追跡の `AegisProofMiniStatement` は `Groth16VerifierV2` を継承し、公開順 commitment、nullifier、contextHash、policyId、epoch を受けます。`verifyAndConsume` は所有者の epoch と許可された policyId を要求し、使用済み nullifier を記録します。`msg.sender` は証明の公開信号に入りません。無効な証明では nullifier を記録しません。この契約の公開ネットワークへのデプロイはしていません。
+`AegisProofMiniStatement` は `Groth16VerifierV2` を継承し、公開順 commitment、nullifier、contextHash、policyId、epoch を受けます。`verifyAndConsume` は所有者の epoch と許可された policyId を要求し、`nullifierUsedBy[msg.sender][nullifier]` で使用済み nullifier を記録します。別アドレスは同じ nullifier を先取りできません。`msg.sender`、`chainId`、`address(this)` は証明の公開信号に入りません。無効な証明では nullifier を記録しません。この契約の公開ネットワークへのデプロイはしていません。
 
-`AegisProofMiniSepolia.verifyProof` は view です。`verifyAndRecord` は `staticcall` 経由で `verifyProof` を呼び、返った bool と commitment を保存します。証明が false のときも、その bool と commitment と送信者を上書きします。replay nonce はありません。生成 verifier は assembly の `return` で呼び出し全体を終えるため、直接呼ぶと後続の記録が走りません。
+`AegisProofMiniSepolia.verifyProof` は view です。`verifyAndRecord` は `staticcall` 経由で `verifyProof` を呼び、証明が true のときだけ `lastCommitment`、`lastValid`、`lastSender` を更新します。不正な証明は false を返し、直前の記録を残します。replay nonce はありません。生成 verifier は assembly の `return` で呼び出し全体を終えるため、直接呼ぶと後続の記録が走りません。デプロイ済み bytecode は、ソースを直しても再デプロイするまで変わりません。
 
 チェーンへ送るのは証明と公開信号です。`secret` はオンチェーンに送りません。1 信号のデプロイ済み契約が受け取る公開信号は `commitment` だけです。
 
@@ -104,4 +104,14 @@ Ethereum Sepolia
 | 完全性 | `src/integrity/check.js` |
 | 真正性 | `src/authenticity/mldsa.js` |
 | CLI | `src/cli/index.js` |
+| 世代記述 | `src/generations/descriptors.js` |
+| 実行キュー | `src/snark-runtime.js` |
 | Sepolia | `experimental/sepolia/` |
+
+## 実行モデル
+
+`src/snark-runtime.js` は prove と verify のキューを分けます。同時実行数、キュー上限、タイムアウトは `configureSnarkRuntime` で変えられます。`shutdownSnarkRuntime` は新規投入を止め、待機中の仕事を拒否し、動作中の仕事の終了を待ちます。タイムアウトは呼び出し側へエラーを返しますが、すでに始まった snarkjs の計算そのものは止めません。Worker によるプロセス隔離は、成果物の読み込みと snarkjs の worker 寿命を別設計にする必要があるため、今回は入れていません。
+
+世代固有の schema、公開信号、鍵パス、主体束縛の有無は `src/generations/descriptors.js` に集めます。`src/`、`experimental/mini-0.2.0/`、`frozencore/` を npm workspaces に分割する案は、検証鍵と回路成果物の取り違えリスクが大きく、既存の fail-closed 世代分離を先に保つ方が費用対効果が高いと判断しました。大容量の wasm、r1cs、zkey、verification key は、このスナップショットの再現のためにコミットしたままにします。powers-of-tau はビルド作業ディレクトリにだけ置き、リポジトリへは残しません。新しいバイナリは追加しません。
+
+circom `2.2.3` の公式配布は linux/macos/windows の amd64 だけです。ARM64 では PATH 上の circom `2.2.3` を使います。公式 ARM64 バイナリは存在しないため、ダウンロード経路は追加していません。

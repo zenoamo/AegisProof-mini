@@ -42,6 +42,9 @@ jobs:
       - name: Artifact integrity
         run: npm run integrity
 
+      - name: Full unit tests
+        run: npm test
+
       - name: Positive tests
         run: npm run test:positive
 
@@ -65,6 +68,12 @@ jobs:
 
       - name: mini 0.2.0 experimental tests
         run: npm run test:mini-0.2.0
+
+      - name: mini 0.2.0 local contracts
+        run: npm run test:mini-0.2.0:contracts
+
+      - name: generation-checks tests
+        run: node --test --test-force-exit "experimental/generation-checks/tests/**/*.test.js"
 
       - name: Sepolia local tests
         run: npm run sepolia:test

@@ -2,6 +2,25 @@ pragma circom 2.2.2;
 
 include "poseidon.circom";
 include "bitify.circom";
+include "comparators.circom";
+
+template FeatureRange() {
+    signal input in;
+    signal shifted;
+    shifted <== in + 4;
+    component bits = Num2Bits(4);
+    bits.in <== shifted;
+    component upper = LessEqThan(4);
+    upper.in[0] <== shifted;
+    upper.in[1] <== 8;
+    upper.out === 1;
+}
+
+template Signed16() {
+    signal input in;
+    component bits = Num2Bits(16);
+    bits.in <== in + 32768;
+}
 
 // Zero-Knowledge Learning, minimal prototype.
 //
@@ -34,9 +53,19 @@ template ZeroKnowledgeLearning() {
     signal input dataCommitment;
     signal input modelCommitment;
 
-    // Labels are exactly +1 or -1.
+    // Labels are exactly +1 or -1. Features stay in [-4, 4].
+    component featureRange[4][2];
+    component weightRange[2];
     for (var i = 0; i < 4; i++) {
         y[i] * y[i] === 1;
+        for (var j = 0; j < 2; j++) {
+            featureRange[i][j] = FeatureRange();
+            featureRange[i][j].in <== x[i][j];
+        }
+    }
+    for (var j = 0; j < 2; j++) {
+        weightRange[j] = Signed16();
+        weightRange[j].in <== wAfter[j];
     }
 
     // Learning rule from zero initial weights.

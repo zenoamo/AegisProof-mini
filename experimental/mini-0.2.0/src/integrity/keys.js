@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as snarkjs from "snarkjs";
 import { ARTIFACTS, BASELINE_REL, BN254_SCALAR_FIELD, PROJECT_ROOT, PUBLIC_SIGNALS } from "../constants.js";
 import { IntegrityError } from "../errors.js";
+import { parseJsonStrict } from "../../../../src/json.js";
+import { readRegularFile } from "../../../../src/integrity/safe-read.js";
 import { checkIntegrity } from "./check.js";
 
 const silent = { info() {}, log() {}, debug() {}, warn() {}, error() {} };
@@ -29,7 +32,9 @@ function canonicalVerificationKey(vk) {
 function readVerificationKey(root) {
   let vk;
   try {
-    vk = JSON.parse(fs.readFileSync(path.join(root, ARTIFACTS["verification_key.json"]), "utf8"));
+    const opened = readRegularFile(path.join(root, ARTIFACTS["verification_key.json"]));
+    if (opened.status !== "ok") fail("verification_key.json を解釈できません");
+    vk = parseJsonStrict(opened.bytes.toString("utf8"));
   } catch {
     fail("verification_key.json を解釈できません");
   }
@@ -82,10 +87,12 @@ function samePublicSignals(values) {
 
 function assertBaseline(root, report) {
   const baselinePath = path.join(root, BASELINE_REL);
-  if (!fs.existsSync(baselinePath)) fail("baseline.json が見つかりません");
+  const baselineRead = readRegularFile(baselinePath);
+  if (baselineRead.status === "missing") fail("baseline.json が見つかりません");
+  if (baselineRead.status !== "ok") fail("baseline.json を解釈できません");
   let baseline;
   try {
-    baseline = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
+    baseline = parseJsonStrict(baselineRead.bytes.toString("utf8"));
   } catch {
     fail("baseline.json を解釈できません");
   }
@@ -123,11 +130,28 @@ export async function checkArtifactBinding(root = PROJECT_ROOT) {
   if (!manifest.files) fail("manifest の files がありません");
   if (manifest.ceremony?.contributors !== 1) fail("manifest の contributors が 1 ではありません");
 
-  const info = await snarkjs.r1cs.info(path.join(root, ARTIFACTS["circuit.r1cs"]), silent);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aegisproof-mini-020-bind-"));
+  const r1csPath = path.join(dir, "circuit.r1cs");
+  const zkeyPath = path.join(dir, "circuit.zkey");
+  fs.writeFileSync(r1csPath, integrity.artifactBytes["circuit.r1cs"]);
+  fs.writeFileSync(zkeyPath, integrity.artifactBytes["circuit.zkey"]);
+  let info;
+  let exported;
+  try {
+    info = await snarkjs.r1cs.info(r1csPath, silent);
+    exported = await snarkjs.zKey.exportVerificationKey(zkeyPath, silent);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   assertCircuitInfo(info, manifest);
 
-  const stored = readVerificationKey(root);
-  const exported = await snarkjs.zKey.exportVerificationKey(path.join(root, ARTIFACTS["circuit.zkey"]), silent);
+  const stored = parseJsonStrict(integrity.artifactBytes["verification_key.json"].toString("utf8"));
+  if (!stored || stored.protocol !== "groth16" || stored.curve !== "bn128" || stored.nPublic !== PUBLIC_SIGNALS.length) {
+    fail("verification key が Groth16 / bn128 / nPublic=5 ではありません");
+  }
+  if (!Array.isArray(stored.IC) || stored.IC.length !== stored.nPublic + 1) {
+    fail("verification key の IC 長が nPublic と一致しません");
+  }
   if (canonicalVerificationKey(exported) !== canonicalVerificationKey(stored)) {
     fail("zkey から書き出した verification key が keys/verification_key.json と一致しません");
   }

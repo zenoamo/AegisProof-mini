@@ -57,6 +57,7 @@ describe("snark runtime", { concurrency: false }, () => {
     release("first-finished");
     assert.equal(await second, "second");
     assert.equal(secondStarted, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
     resetSnarkRuntimeForTests();
   });
 

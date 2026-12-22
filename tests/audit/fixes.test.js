@@ -23,6 +23,7 @@ import { prove as proveFrozen } from "../../frozencore/src/prove.js";
 import { SAMPLE_PARTS } from "../../frozencore/src/sample.js";
 import { statementFromParts as mini020Statement } from "../../experimental/mini-0.2.0/src/statement.js";
 import { validEnvelope, withTempInstall } from "../helpers.js";
+import { ensureCircom } from "../../scripts/ensure-circom.js";
 
 function runCli(args, cwd = PROJECT_ROOT) {
   return spawnSync(process.execPath, [path.join(PROJECT_ROOT, "src", "cli", "index.js"), ...args], {
@@ -225,7 +226,7 @@ describe("audit fixes", { concurrency: false }, () => {
   });
 
   test("compiled learning circuits reject the previous unconstrained witnesses", { timeout: 180000 }, async () => {
-    const circom = "circom";
+    const circom = await ensureCircom();
     const dir = mkdtempSync(path.join(tmpdir(), "aegisproof-mini-learn-"));
     try {
       compileCircuit(circom, "circuit.circom", dir);

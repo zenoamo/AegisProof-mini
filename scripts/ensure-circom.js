@@ -39,12 +39,6 @@ function versionFromProbe(probe) {
   return match ? match[1] : null;
 }
 
-function systemBinary() {
-  const found = versionOf("circom");
-  if (found === EXPECTED_VERSION) return "circom";
-  return null;
-}
-
 function readPin() {
   const pins = JSON.parse(fs.readFileSync(path.join(root, "tools", "circom-2.2.3-sha256.json"), "utf8"));
   if (pins.version !== EXPECTED_VERSION || pins.source !== EXPECTED_SOURCE) {

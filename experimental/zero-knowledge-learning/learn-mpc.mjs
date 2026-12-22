@@ -28,6 +28,20 @@ import { ensureCircom } from "../../scripts/ensure-circom.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 const buildDir = path.join(here, "build-mpc");
+
+// Write through a private, exclusive temporary file and atomically rename it
+// into place. This avoids following a pre-existing symlink at the destination
+// and prevents readers from observing a partially written cache artifact.
+function writeFileAtomic(filePath, data) {
+  const tempDir = fs.mkdtempSync(path.join(path.dirname(filePath), ".aegis-write-"));
+  const tempPath = path.join(tempDir, path.basename(filePath));
+  try {
+    fs.writeFileSync(tempPath, data, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    fs.renameSync(tempPath, filePath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
 const P = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 const PARTIES = 3;
 const field = (v) => (((BigInt(v) % P) + P) % P);
@@ -127,8 +141,8 @@ if (manifest?.r1csHash === r1csHash && fs.existsSync(zkey) &&
   await snarkjs.zKey.newZKey(r1cs, ptauFinal, zkey0);
   await snarkjs.zKey.contribute(zkey0, zkey, "zklmpc-dev", "zklmpc-dev-entropy-2");
   vkey = await snarkjs.zKey.exportVerificationKey(zkey);
-  fs.writeFileSync(vkeyPath, JSON.stringify(vkey));
-  fs.writeFileSync(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
+  writeFileAtomic(vkeyPath, JSON.stringify(vkey));
+  writeFileAtomic(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
   lap("development ceremony done (artifacts cached)");
 }
 

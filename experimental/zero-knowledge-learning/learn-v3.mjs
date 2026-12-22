@@ -15,6 +15,20 @@ import { ensureCircom } from "../../scripts/ensure-circom.js";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 const buildDir = path.join(here, "build-v3");
+
+// Write through a private, exclusive temporary file and atomically rename it
+// into place. This avoids following a pre-existing symlink at the destination
+// and prevents readers from observing a partially written cache artifact.
+function writeFileAtomic(filePath, data) {
+  const tempDir = fs.mkdtempSync(path.join(path.dirname(filePath), ".aegis-write-"));
+  const tempPath = path.join(tempDir, path.basename(filePath));
+  try {
+    fs.writeFileSync(tempPath, data, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    fs.renameSync(tempPath, filePath);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
 const P = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
 const field = (v) => (((BigInt(v) % P) + P) % P).toString();
 const t0 = Date.now();
@@ -184,8 +198,8 @@ if (cacheHit) {
   // runs take the cache-hit path. If the circuit changed, proving
   // will fail loudly; rerun with ZKL_FORCE_CEREMONY=1 then.
   vkey = await snarkjs.zKey.exportVerificationKey(zkey);
-  fs.writeFileSync(vkeyPath, JSON.stringify(vkey));
-  fs.writeFileSync(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
+  writeFileAtomic(vkeyPath, JSON.stringify(vkey));
+  writeFileAtomic(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
   lap("adopted existing ceremony artifacts: skipping setup");
 } else {
   const curve = await snarkjs.curves.getCurveFromName("bn128");
@@ -200,8 +214,8 @@ if (cacheHit) {
   await phase("zkey newZKey", () => snarkjs.zKey.newZKey(r1cs, ptauFinal, zkey0));
   await phase("zkey contribute", () => snarkjs.zKey.contribute(zkey0, zkey, "zkl3-dev", "zkl3-dev-entropy-2"));
   vkey = await snarkjs.zKey.exportVerificationKey(zkey);
-  fs.writeFileSync(vkeyPath, JSON.stringify(vkey));
-  fs.writeFileSync(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
+  writeFileAtomic(vkeyPath, JSON.stringify(vkey));
+  writeFileAtomic(manifestPath, JSON.stringify({ r1csHash, power }, null, 2));
   lap("development ceremony done (artifacts cached)");
 }
 

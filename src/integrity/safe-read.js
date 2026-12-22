@@ -8,10 +8,8 @@ function sameFileIdentity(left, right) {
 export function readRegularFile(filePath, maxBytes) {
   let fd;
   try {
-    const listed = fs.lstatSync(filePath);
-    if (listed.isSymbolicLink() || !listed.isFile()) {
-      return { status: "rejected" };
-    }
+    // Open first, refusing a symlink at the final path component. All checks
+    // and reads below operate on this descriptor, not on a re-resolved path.
     const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
     fd = fs.openSync(filePath, flags);
     const opened = fs.fstatSync(fd);
@@ -27,13 +25,6 @@ export function readRegularFile(filePath, maxBytes) {
       opened.mtimeMs !== after.mtimeMs ||
       (opened.ino !== 0 && !sameFileIdentity(opened, after))
     ) {
-      return { status: "rejected" };
-    }
-    const current = fs.lstatSync(filePath);
-    if (current.isSymbolicLink() || !current.isFile()) {
-      return { status: "rejected" };
-    }
-    if (opened.ino !== 0 && !sameFileIdentity(opened, current)) {
       return { status: "rejected" };
     }
     return { status: "ok", bytes };

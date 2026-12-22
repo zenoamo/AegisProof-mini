@@ -42,6 +42,13 @@ export async function verifyGuest(envelope, options = {}) {
   if (!envelope.proof || envelope.proof.protocol !== "groth16" || envelope.proof.curve !== "bn128") {
     return false;
   }
+  const proof = envelope.proof;
+  const g1 = (values) => Array.isArray(values) && values.length === 3 && values.every((value) => isCanonicalFieldString(value));
+  const g2 = (values) =>
+    Array.isArray(values) &&
+    values.length === 3 &&
+    values.every((row) => Array.isArray(row) && row.length === 2 && row.every((value) => isCanonicalFieldString(value)));
+  if (!g1(proof.pi_a) || !g2(proof.pi_b) || !g1(proof.pi_c)) return false;
   let vk;
   try {
     vk = guestVk();
@@ -50,5 +57,10 @@ export async function verifyGuest(envelope, options = {}) {
     throw error;
   }
   if (vk.nPublic !== 4) return false;
-  return enqueueSnark(() => snarkjs.groth16.verify(vk, envelope.publicSignals, envelope.proof));
+  try {
+    const ok = await enqueueSnark(() => snarkjs.groth16.verify(vk, envelope.publicSignals, envelope.proof));
+    return ok === true;
+  } catch {
+    return false;
+  }
 }

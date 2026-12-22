@@ -2,6 +2,25 @@ pragma circom 2.2.2;
 
 include "poseidon.circom";
 include "bitify.circom";
+include "comparators.circom";
+
+template FeatureRange() {
+    signal input in;
+    signal shifted;
+    shifted <== in + 4;
+    component bits = Num2Bits(4);
+    bits.in <== shifted;
+    component upper = LessEqThan(4);
+    upper.in[0] <== shifted;
+    upper.in[1] <== 8;
+    upper.out === 1;
+}
+
+template Signed16() {
+    signal input in;
+    component bits = Num2Bits(16);
+    bits.in <== in + 32768;
+}
 
 // Zero-Knowledge Learning, MPC-proving mini circuit.
 //
@@ -33,7 +52,19 @@ template ZeroKnowledgeLearningMpcMini() {
     signal input modelCommitment;
     signal input threshold;
 
-    for (var i = 0; i < N; i++) { y[i] * y[i] === 1; }
+    component featureRange[N][D];
+    component weightRange[D];
+    for (var i = 0; i < N; i++) {
+        y[i] * y[i] === 1;
+        for (var j = 0; j < D; j++) {
+            featureRange[i][j] = FeatureRange();
+            featureRange[i][j].in <== x[i][j];
+        }
+    }
+    for (var j = 0; j < D; j++) {
+        weightRange[j] = Signed16();
+        weightRange[j].in <== w[j];
+    }
 
     // One Hebbian update from zero weights.
     signal updProd[N][D];
@@ -70,6 +101,12 @@ template ZeroKnowledgeLearningMpcMini() {
     }
     component thresholdBits = Num2Bits(4);
     thresholdBits.in <== correctSum - threshold;
+    component thresholdRange = Num2Bits(4);
+    thresholdRange.in <== threshold;
+    component thresholdUpper = LessEqThan(4);
+    thresholdUpper.in[0] <== threshold;
+    thresholdUpper.in[1] <== 8;
+    thresholdUpper.out === 1;
 
     // Commitments: packed samples + salt, weights + salt.
     signal packed[N];
@@ -78,7 +115,7 @@ template ZeroKnowledgeLearningMpcMini() {
         var mult = 1;
         for (var j = 0; j < D; j++) {
             p += (x[i][j] + 4) * mult;
-            mult *= 8;
+            mult *= 9;
         }
         packed[i] <== 2 * p + (y[i] + 1) * mult;
     }

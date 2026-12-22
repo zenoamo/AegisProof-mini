@@ -24,3 +24,35 @@ export function canonicalArtifactPayload(artifacts) {
 export function artifactDigest(artifacts) {
   return createHash("sha256").update(canonicalArtifactPayload(artifacts), "utf8").digest();
 }
+
+export function manifestDigest(manifestBytes) {
+  if (!Buffer.isBuffer(manifestBytes) && !(manifestBytes instanceof Uint8Array)) {
+    throw new TypeError("manifest バイト列が不正です");
+  }
+  return createHash("sha256").update(manifestBytes).digest();
+}
+
+function requireBytes(value, label) {
+  if (!Buffer.isBuffer(value) && !(value instanceof Uint8Array)) {
+    throw new TypeError(`${label} バイト列が不正です`);
+  }
+  return Buffer.from(value);
+}
+
+function u32be(length) {
+  const out = Buffer.alloc(4);
+  out.writeUInt32BE(length);
+  return out;
+}
+
+export function trustAnchorDigest(manifestBytes, baselineBytes) {
+  const manifest = requireBytes(manifestBytes, "manifest");
+  const baseline = requireBytes(baselineBytes, "baseline");
+  return createHash("sha256")
+    .update("aegisproof-mini/trust-anchor/v1\n", "utf8")
+    .update(u32be(manifest.length))
+    .update(manifest)
+    .update(u32be(baseline.length))
+    .update(baseline)
+    .digest();
+}

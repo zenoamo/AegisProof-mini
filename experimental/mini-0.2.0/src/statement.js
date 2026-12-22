@@ -61,6 +61,12 @@ export async function nullifierFromParts({ secret, contextHash, policyId, epoch 
 
 // Private inputs are secret and context. Public outputs follow PUBLIC_SIGNALS.
 export async function statementFromParts({ secret, context, policyId, epoch }) {
+  if (typeof policyId !== "bigint" || policyId < 0n || policyId > (1n << 128n) - 1n) {
+    throw new InputError("policyId が許可された範囲外です");
+  }
+  if (typeof epoch !== "bigint" || epoch < 0n || epoch > (1n << 64n) - 1n) {
+    throw new InputError("epoch が許可された範囲外です");
+  }
   const commitment = await poseidonCommitment(secret);
   const contextHash = await contextHashFromField(context);
   const nullifier = await nullifierFromParts({

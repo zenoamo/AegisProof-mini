@@ -108,7 +108,7 @@ const hash = (values) =>
   poseidon.F.toObject(poseidon(values.map((v) => BigInt(field(v)))));
 const pack = ({ x, y }) => {
   let p = 0n, mult = 1n;
-  for (let j = 0; j < D; j++) { p += BigInt(x[j] + 4) * mult; mult *= 8n; }
+  for (let j = 0; j < D; j++) { p += BigInt(x[j] + 4) * mult; mult *= 9n; }
   return 2n * p + BigInt(y + 1) * mult;
 };
 const groupHash = (packed) => {
@@ -256,6 +256,7 @@ fs.writeFileSync(
   path.join(buildDir, "timing-report.json"),
   JSON.stringify(report, null, 2));
 console.log(`timing report: ${JSON.stringify(report)}`);
+if (fs.existsSync(wtnsPath)) fs.rmSync(wtnsPath, { force: true });
 if (!ok || tamperOk) process.exit(1);
 console.log("zero-knowledge learning v3: OK");
 process.exit(0);

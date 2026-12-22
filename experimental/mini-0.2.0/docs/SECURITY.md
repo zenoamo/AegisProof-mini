@@ -74,9 +74,9 @@ Groth16 検証の成功は、その verification key の下で証明が受理さ
 
 ## ML-DSA-87
 
-ML-DSA-87 は任意の artifact authenticity layer です。署名対象は、成果物ハッシュをキー名でソートした JSON の SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` です。
+ML-DSA-87 は任意の artifact authenticity layer です。CLI の署名対象は `trustAnchorDigest(manifestBytes, baselineBytes)` です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` です。
 
-`verify` はこの署名を呼びません。リポジトリは信頼する公開鍵を同梱していません。どの公開鍵を信頼するかは、このツールの外で決める前提です。ML-DSA-87 は Groth16 の置換ではありません。
+`verify` はこの署名を呼びません。この実験世代はルートの本番モードゲートを持ちません。リポジトリは信頼する公開鍵を同梱していません。どの公開鍵を信頼するかは、このツールの外で決める前提です。ML-DSA-87 は Groth16 の置換ではありません。
 
 ## Dependency と supply chain
 
@@ -157,5 +157,5 @@ proof validity
 - TEE、ClaimsGate、AegisProof v2 の 30 フィールド claims
 - 耐量子の証明方式への移行。ML-DSA-87 は成果物ダイジェストへの任意の署名です
 - mainnet での検証
-- 秘密がプロセス一覧や開発マシンのメモリから見えないこと。`commit --secret` は、秘密がプロセス一覧から見えることがあると警告します
+- 秘密がプロセス一覧や開発マシンのメモリから見えないこと。`commit --secret` は拒否し、`--secret-file` だけを受け付けます
 - CodeQL の成功が、Groth16、SHA-256 完全性、ML-DSA-87、または開発用セレモニーの信頼を意味すること

@@ -4,7 +4,7 @@ import path from "node:path";
 import * as snarkjs from "snarkjs";
 import { sha256File } from "../../src/integrity/hash.js";
 import { isCanonicalFieldString } from "../../src/field.js";
-import { enqueueSnark } from "../../src/snark-runtime.js";
+import { enqueueProve } from "../../src/snark-runtime.js";
 import { ARTIFACTS, PRODUCTION, PROJECT_ROOT, PUBLIC_SIGNALS, SCHEMA, VERSION } from "./constants.js";
 import { InputError, ProofError } from "./errors.js";
 import { statementFromParts } from "./statement.js";
@@ -62,31 +62,6 @@ export function assertArtifacts() {
   return manifest;
 }
 
-async function withoutWitnessLogs(task) {
-  const previous = {
-    log: console.log,
-    info: console.info,
-    debug: console.debug,
-    error: console.error,
-    warn: console.warn,
-  };
-  const sink = () => {};
-  console.log = sink;
-  console.info = sink;
-  console.debug = sink;
-  console.error = sink;
-  console.warn = sink;
-  try {
-    return await task();
-  } finally {
-    console.log = previous.log;
-    console.info = previous.info;
-    console.debug = previous.debug;
-    console.error = previous.error;
-    console.warn = previous.warn;
-  }
-}
-
 function applyOverrides(witness, overrides) {
   if (!overrides) return witness;
   if (typeof overrides !== "object" || Array.isArray(overrides)) {
@@ -109,12 +84,12 @@ export async function prove(parts, options = {}) {
   const statement = await statementFromParts(parts);
   const witness = applyOverrides(statement.witness, options.publicOverrides);
   const expected = PUBLIC_SIGNALS.map((name) => witness[name]);
-  const result = await enqueueSnark(() => withoutWitnessLogs(() => snarkjs.groth16.fullProve(
+  const result = await enqueueProve(() => snarkjs.groth16.fullProve(
     witness,
     artifactPath("statement.wasm"),
     artifactPath("statement.zkey"),
     silentLogger,
-  )));
+  ));
   const publicSignals = result.publicSignals.map((value) => {
     const text = typeof value === "bigint" ? value.toString() : String(value);
     if (!isCanonicalFieldString(text)) throw new ProofError("公開信号の形式が不正です", "SCHEMA");

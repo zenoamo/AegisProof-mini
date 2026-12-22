@@ -35,3 +35,6 @@ export async function poseidonCommitment(secret) {
   }
   return poseidonHash([secret]);
 }
+
+export const MAX_POLICY_ID = (1n << 128n) - 1n;
+export const MAX_EPOCH = (1n << 64n) - 1n;

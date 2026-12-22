@@ -51,7 +51,7 @@ true / false
 
 `verifyProof` の公開信号は `uint[1]` です。引数の個数が違う呼び出しは ABI で一致せず revert し、状態は変わりません。BN254 のスカラー体の外の commitment は、生成 verifier が false を返します。改ざんした proof や commitment も false です。これらを revert には変えていません。
 
-`verifyAndRecord` は replay nonce を持ちません。成功でも失敗でも、`lastCommitment`、`lastValid`、`lastSender` をその呼び出しの値で上書きします。同じ証明を再度送ると、再び記録します。`AegisProofMiniStatement.verifyAndConsume` は、証明が有効なときだけ nullifier を記録します。呼び出し元は公開信号に束縛されません。
+`verifyAndRecord` は replay nonce を持ちません。証明が true のときだけ `lastCommitment`、`lastValid`、`lastSender` を更新します。不正な証明は false を返し、直前の記録を残します。同じ有効な証明を再度送ると、再び記録します。`AegisProofMiniStatement.verifyAndConsume` は、証明が有効なときだけ `nullifierUsedBy[msg.sender][nullifier]` を記録します。呼び出し元、chainId、コントラクトアドレスは公開信号に束縛されません。ソースの修正は、再デプロイするまで Sepolia 上の bytecode を変えません。
 
 ## Local proof generation
 

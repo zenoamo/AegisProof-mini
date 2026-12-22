@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ARTIFACTS, MANIFEST_REL, MANIFEST_SHA_REL, PROJECT_ROOT } from "../src/constants.js";
+import { ARTIFACTS, BASELINE_REL, MANIFEST_REL, MANIFEST_SHA_REL, PROJECT_ROOT } from "../src/constants.js";
 import { poseidonCommitment } from "../src/commitment.js";
 import { prove } from "../src/prover/prove.js";
 
@@ -28,7 +28,7 @@ export function validEnvelope() {
 export async function withTempInstall(fn) {
   const dir = await mkdtemp(path.join(tmpdir(), "aegisproof-mini-"));
   try {
-    for (const rel of [...Object.values(ARTIFACTS), MANIFEST_REL, MANIFEST_SHA_REL]) {
+    for (const rel of [...Object.values(ARTIFACTS), MANIFEST_REL, MANIFEST_SHA_REL, BASELINE_REL, "circuit/main.circom"]) {
       const dest = path.join(dir, rel);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.copyFileSync(path.join(PROJECT_ROOT, rel), dest);

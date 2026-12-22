@@ -50,7 +50,7 @@ wasm は witness 計算に使い、zkey の中身からは再生成しません�
 | Committed baseline | `keys:check` が `artifacts/baseline.json` と現在のハッシュを比べる。ビルドはこれを更新しない |
 | Git history | 鍵を差し替えた commit の差分。baseline を黙って進めることは、この差分に出る |
 | CI | `.github/workflows/ci.yml` は、`npm run build` の前に `npm run keys:check` を実行する。その後のテストは、そのジョブが作り直した開発用セレモニーに対する回帰。`.github/workflows/crypto-security.yml` は build せず、コミット済みツリーの `keys:check`、integrity、改ざん、ML-DSA、Sepolia のローカルテストを実行する |
-| Optional ML-DSA-87 | 呼び出し側が渡した公開鍵による成果物ダイジェストの署名。リポジトリは公開鍵を同梱しない |
+| Optional ML-DSA-87 | 呼び出し側が渡した公開鍵による manifest と baseline の信頼アンカーダイジェスト署名。リポジトリは公開鍵を同梱しない |
 
 GitHub の branch protection、required checks、force-push 禁止、署名付き commit、2FA は、このリポジトリのファイルからは設定済みかどうかを判断できません。下の「推奨」は、設定したという意味ではありません。
 
@@ -103,7 +103,7 @@ trusted public key
 artifact authenticity
 ```
 
-署名対象は、成果物ハッシュをキー名でソートした JSON の SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。
+署名対象は `trustAnchorDigest(manifestBytes, baselineBytes)` です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。
 
 この署名は Groth16 の証明が正しいことの代わりではありません。
 

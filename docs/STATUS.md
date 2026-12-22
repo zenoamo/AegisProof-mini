@@ -16,7 +16,9 @@ This page is the shortest answer to "which part is current?".
 - A proof is only meaningful with the verification key and public-signal
   schema of its own generation.
 - SHA-256 manifest checks prove file consistency, not origin.
-- ML-DSA-87 authenticity is optional and separate from Groth16 verification.
+- Development-mode `verify` does not require an ML-DSA signature.
+- Production mode requires an external ML-DSA-87 signature over manifest and baseline bytes. See [TRUST_ANCHOR.md](TRUST_ANCHOR.md).
+- Mini 0.1.0 proves a Poseidon preimage of `commitment`. It does not authenticate a subject or prevent replay.
 - The development ceremony is single-contributor; do not treat it as a
   production trusted setup.
 

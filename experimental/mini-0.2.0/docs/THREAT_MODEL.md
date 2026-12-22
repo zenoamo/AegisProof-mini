@@ -19,7 +19,7 @@
 | dependency compromise | `snarkjs`、`circomlib`、`circomlibjs`、`@noble/post-quantum`、または Sepolia 用の Hardhat / ethers を差し替える | `package-lock.json` と `npm ci`。CI も `npm ci` を使う | manifest は `node_modules` をハッシュしない。ロックファイルの更新を人が確認しないと、依存の差し替えは完全性検査の対象外 |
 | compromised developer environment | ビルドマシン、PATH 上の circom、または作業ツリーを改ざんする | circom `2.2.3` が PATH に無いときは、ピンした公式バイナリの SHA-256 を確認してから使う。成果物ハッシュは manifest に残る | 既に信頼したマシンがセレモニー中のエントロピーや鍵を抜くことは、このリポジトリの検査では防げない。トラップドアがメモリから消えたことも証明していない |
 | malicious Sepolia transaction | 偽の証明で `verifyAndRecord` を呼ぶ、または別コントラクトへ誘導する | コントラクトは Groth16 を検査し、改ざんした証明や commitment では `verifyProof` が false。デプロイ前に chain ID `11155111` と bytecode を確認する | コントラクトは結果の bool を記録できる。false の記録は「検査した」であり「証明が正しい」ではない。チェーンは成果物の SHA-256 も ML-DSA も見ない。RPC や秘密鍵を騙し取る取引は、コントラクトの検査の外 |
-| private key exposure | `SEPOLIA_PRIVATE_KEY`、ML-DSA 秘密鍵、または `commit --secret` の回路秘密が漏れる | 秘密鍵は環境変数からのみ読む。`.env`、`*.mldsa.sk`、`input.json`、`proof.json` は `.gitignore` の対象。証明封筒に `secret` を書かない。ログへ秘密鍵を出さない実装 | `commit --secret` はプロセス一覧から見えることがある。漏れた鍵の無効化や、開発マシンの保護は、このリポジトリの範囲外。Sepolia の鍵が漏れれば、そのアドレスのテストネット資金は移せる |
+| private key exposure | `SEPOLIA_PRIVATE_KEY`、ML-DSA 秘密鍵、または回路秘密が漏れる | 秘密鍵は環境変数からのみ読む。`.env`、`*.mldsa.sk`、`input.json`、`proof.json` は `.gitignore` の対象。証明封筒に `secret` を書かない。ログへ秘密鍵を出さない実装。`commit --secret` は拒否し、`--secret-file` だけを受け付ける | 漏れた鍵の無効化や、開発マシンの保護は、このリポジトリの範囲外。Sepolia の鍵が漏れれば、そのアドレスのテストネット資金は移せる |
 | dev ceremony trapdoor assumptions | 単一貢献者がフェーズ1とフェーズ2のトラップドアを保持したまま、任意の証明を作る | 成果物ファイルへトラップドアを書かない。`toxicWastePersisted` は `false`。manifest は `production: false` を要求し、本番鍵として読み込ませない | 単一貢献者セレモニーでは、貢献者がトラップドアを捨てたことを第三者が検証できない。したがって、この verification key は本番の健全性の根拠にならない。Sepolia に同じ鍵を載せても、この残リスクは残る |
 
 ## 継続検査

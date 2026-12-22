@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-pragma solidity >=0.7.0 <0.9.0;
+pragma solidity 0.8.24;
 
 import "./Groth16VerifierV2.sol";
 
@@ -7,9 +7,9 @@ import "./Groth16VerifierV2.sol";
 /// This contract is not the deployed AegisProofMiniSepolia verifier.
 /// Signal order: commitment, nullifier, contextHash, policyId, epoch.
 /// The circuit binds policyId and epoch into the nullifier.
-/// This contract separately rejects a reused nullifier, an epoch other than
-/// the owner-set epoch, and a policyId that the owner has not allowed.
-/// It does not prove policy rules or wall-clock time.
+/// Nullifiers are consumed per msg.sender so one address cannot deny another
+/// address by submitting a copied proof first. The proof itself still does not
+/// bind msg.sender, chainId, or address(this); that requires a later circuit generation.
 contract AegisProofMiniStatement is Groth16VerifierV2 {
     uint256 public constant PUBLIC_SIGNAL_COUNT = 5;
     uint256 public constant SIGNAL_COMMITMENT = 0;
@@ -22,7 +22,7 @@ contract AegisProofMiniStatement is Groth16VerifierV2 {
     uint256 public currentEpoch;
     bool public epochIsSet;
     mapping(uint256 => bool) public allowedPolicy;
-    mapping(uint256 => bool) public usedNullifiers;
+    mapping(address => mapping(uint256 => bool)) public nullifierUsedBy;
 
     event NullifierConsumed(uint256 indexed nullifier, uint256 indexed epoch, address sender);
 
@@ -57,7 +57,7 @@ contract AegisProofMiniStatement is Groth16VerifierV2 {
         require(epochIsSet, "epoch unset");
         require(pubSignals[SIGNAL_EPOCH] == currentEpoch, "epoch rejected");
         require(allowedPolicy[pubSignals[SIGNAL_POLICY_ID]], "policy rejected");
-        require(!usedNullifiers[pubSignals[SIGNAL_NULLIFIER]], "nullifier used");
+        require(!nullifierUsedBy[msg.sender][pubSignals[SIGNAL_NULLIFIER]], "nullifier used");
 
         (bool ok, bytes memory data) = address(this).staticcall(
             abi.encodeWithSelector(this.verifyProof.selector, pA, pB, pC, pubSignals)
@@ -65,7 +65,7 @@ contract AegisProofMiniStatement is Groth16VerifierV2 {
         require(ok && data.length >= 32, "verify call failed");
         require(abi.decode(data, (bool)), "invalid proof");
 
-        usedNullifiers[pubSignals[SIGNAL_NULLIFIER]] = true;
+        nullifierUsedBy[msg.sender][pubSignals[SIGNAL_NULLIFIER]] = true;
         emit NullifierConsumed(pubSignals[SIGNAL_NULLIFIER], pubSignals[SIGNAL_EPOCH], msg.sender);
         return true;
     }

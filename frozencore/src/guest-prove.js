@@ -4,7 +4,7 @@ import path from "node:path";
 import * as snarkjs from "snarkjs";
 import { sha256File } from "../../src/integrity/hash.js";
 import { isCanonicalFieldString } from "../../src/field.js";
-import { enqueueSnark } from "../../src/snark-runtime.js";
+import { enqueueProve } from "../../src/snark-runtime.js";
 import {
   ARTIFACTS,
   GUEST_PUBLIC_SIGNALS,
@@ -61,31 +61,6 @@ export function assertGuestArtifacts() {
   return manifest;
 }
 
-async function withoutWitnessLogs(task) {
-  const previous = {
-    log: console.log,
-    info: console.info,
-    debug: console.debug,
-    error: console.error,
-    warn: console.warn,
-  };
-  const sink = () => {};
-  console.log = sink;
-  console.info = sink;
-  console.debug = sink;
-  console.error = sink;
-  console.warn = sink;
-  try {
-    return await task();
-  } finally {
-    console.log = previous.log;
-    console.info = previous.info;
-    console.debug = previous.debug;
-    console.error = previous.error;
-    console.warn = previous.warn;
-  }
-}
-
 function applyOverrides(witness, overrides) {
   if (!overrides) return witness;
   if (typeof overrides !== "object" || Array.isArray(overrides)) {
@@ -108,12 +83,12 @@ export async function proveGuest(parts, options = {}) {
   const guest = await guestFromParts(parts);
   const witness = applyOverrides(guest.witness, options.publicOverrides);
   const expected = GUEST_PUBLIC_SIGNALS.map((name) => witness[name]);
-  const result = await enqueueSnark(() => withoutWitnessLogs(() => snarkjs.groth16.fullProve(
+  const result = await enqueueProve(() => snarkjs.groth16.fullProve(
     witness,
     artifactPath("guest.wasm"),
     artifactPath("guest.zkey"),
     silentLogger,
-  )));
+  ));
   const publicSignals = result.publicSignals.map((value) => {
     const textValue = typeof value === "bigint" ? value.toString() : String(value);
     if (!isCanonicalFieldString(textValue)) throw new ProofError("公開信号の形式が不正です", "SCHEMA");

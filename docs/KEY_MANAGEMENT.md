@@ -49,8 +49,8 @@ wasm は witness 計算に使い、zkey の中身からは再生成しません�
 | Verification key binding | `npm run keys:check`。`snarkjs.r1cs.info` と `snarkjs.zKey.exportVerificationKey` を使い、r1cs の本数と、zkey から書き出した verification key がファイルと一致するかを見る |
 | Committed baseline | `keys:check` が `artifacts/baseline.json` と現在のハッシュを比べる。ビルドはこれを更新しない |
 | Git history | 鍵を差し替えた commit の差分。baseline を黙って進めることは、この差分に出る |
-| CI | `.github/workflows/ci.yml` は、`npm run build` の前に `npm run keys:check` を実行する。その後のテストは、そのジョブが作り直した開発用セレモニーに対する回帰。`.github/workflows/crypto-security.yml` は build せず、コミット済みツリーの `keys:check`、integrity、改ざん、ML-DSA、Sepolia のローカルテストを実行する |
-| Optional ML-DSA-87 | 呼び出し側が渡した公開鍵による成果物ダイジェストの署名。リポジトリは公開鍵を同梱しない |
+| CI | `.github/workflows/ci.yml` は build せず、コミット済みツリーに対して `npm run keys:check`、`npm test`、integrity、世代テスト、Sepolia ローカルテストを実行する。`.github/workflows/crypto-security.yml` も build せず、同じコミット済みツリーを検査する |
+| ML-DSA-87 | 呼び出し側が渡した公開鍵による manifest と baseline の信頼アンカーダイジェスト署名。リポジトリは公開鍵を同梱しない。本番モードではこの署名が必須 |
 
 GitHub の branch protection、required checks、force-push 禁止、署名付き commit、2FA は、このリポジトリのファイルからは設定済みかどうかを判断できません。下の「推奨」は、設定したという意味ではありません。
 
@@ -75,7 +75,7 @@ npm run key-info
 
 表示するのは protocol、curve、nPublic、制約数、各成果物の SHA-256、manifest の SHA-256 です。秘密、witness、トラップドアは出しません。この出力は、セットアップのエントロピーが破棄されたことを示しません。
 
-`npm run keys:check` は同じ内容に加え、baseline との一致を終了コードで返します。失敗時の CLI 終了コードは 2 です。`key-info` は baseline を要求しません。`ci.yml` は build の前に `keys:check` を実行します。そのあとの `test:positive` は、作り直したセレモニーについて zkey と verification key と manifest の対応を見ます。build が baseline を更新しないため、そのテストは baseline の `manifest.sha256` とは比べません。`crypto-security.yml` は build しないので、`keys:check` と `test:positive` の両方がコミット済み成果物を見ます。baseline の `manifestSha256` の表示は fingerprint 用で、一致判定は `keys:check` です。
+`npm run keys:check` は同じ内容に加え、baseline との一致を終了コードで返します。失敗時の CLI 終了コードは 2 です。`key-info` は baseline を要求しません。`ci.yml` と `crypto-security.yml` は build せず、`keys:check` と `test:positive` の両方がコミット済み成果物を見ます。baseline の `manifestSha256` の表示は fingerprint 用で、一致判定は `keys:check` です。
 
 ## Key replacement
 
@@ -94,7 +94,7 @@ Sepolia のコントラクトに埋められた検証鍵は、デプロイ時点
 任意の真正性は次の鎖です。
 
 ```text
-SHA-256 canonical artifact digest
+trustAnchorDigest(manifest.json, baseline.json)
         ↓
 ML-DSA-87 signature
         ↓
@@ -103,7 +103,7 @@ trusted public key
 artifact authenticity
 ```
 
-署名対象は、成果物ハッシュをキー名でソートした JSON の SHA-256 です。コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。
+署名対象は domain 文字列 `aegisproof-mini/trust-anchor/v1` と、長さ付きの `manifest.json` / `baseline.json` バイト列の SHA-256 です。コンテキストは既存の `aegisproof-mini/manifest-authenticity/v1` です。鍵と署名の JSON 形式は変えません。
 
 この署名は Groth16 の証明が正しいことの代わりではありません。
 
@@ -141,5 +141,6 @@ SHA-256 integrity  ≠  ML-DSA authenticity  ≠  Groth16 proof validity
 - Groth16 の健全性は、証明鍵のトラップドアが偽造者に無いことに依存する。このセレモニーでは、それを第三者が検証できない
 - powers-of-tau ファイルが残っていないため、コミット済み zkey を `zkey verify` で再検査できない
 - manifest と baseline と Git 履歴を同時に支配できる者は、アンカーごと差し替えられる
-- `verify` は ML-DSA を見ない
+- 開発モードの `verify` は ML-DSA を見ない。本番モードは外部署名が無ければ失敗する
+- 独立に公開された信頼の根と、複数貢献者の本番セレモニーは、このリポジトリには無い
 - Sepolia 上の true は、デプロイされた鍵の下での Groth16 受理であり、この baseline の検査ではない

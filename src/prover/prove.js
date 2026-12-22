@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as snarkjs from "snarkjs";
-import { ARTIFACTS, PROJECT_ROOT, SCHEMA, VERSION } from "../constants.js";
+import { PROJECT_ROOT, SCHEMA, VERSION } from "../constants.js";
 import { InputError, ProofError } from "../errors.js";
 import { isCanonicalFieldString, parseFieldElement } from "../field.js";
 import { checkIntegrity } from "../integrity/check.js";
-import { enqueueSnark } from "../snark-runtime.js";
+import { enqueueProve } from "../snark-runtime.js";
+import { enforceTrustIfProduction } from "../trust-anchor.js";
 
 const silentLogger = {
   info() {},
@@ -15,31 +17,6 @@ const silentLogger = {
   warn() {},
   error() {},
 };
-
-async function withoutWitnessLogs(task) {
-  const previous = {
-    log: console.log,
-    info: console.info,
-    debug: console.debug,
-    error: console.error,
-    warn: console.warn,
-  };
-  const sink = () => {};
-  console.log = sink;
-  console.info = sink;
-  console.debug = sink;
-  console.error = sink;
-  console.warn = sink;
-  try {
-    return await task();
-  } finally {
-    console.log = previous.log;
-    console.info = previous.info;
-    console.debug = previous.debug;
-    console.error = previous.error;
-    console.warn = previous.warn;
-  }
-}
 
 function parseWitness(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -80,19 +57,23 @@ function toEnvelope(proof, publicSignals, commitment) {
   };
 }
 
-async function proveUnlocked(parsed, root) {
-  await checkIntegrity(root);
-  const wasmPath = path.join(root, ARTIFACTS["circuit.wasm"]);
-  const zkeyPath = path.join(root, ARTIFACTS["circuit.zkey"]);
+async function proveUnlocked(parsed, root, options) {
+  if (await enforceTrustIfProduction(root, options) !== true) {
+    throw new ProofError("本番モードの信頼アンカー検証に失敗しました", "TRUST");
+  }
+  const integrity = await checkIntegrity(root);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aegisproof-mini-prove-"));
+  const wasmPath = path.join(dir, "circuit.wasm");
+  const zkeyPath = path.join(dir, "circuit.zkey");
+  fs.writeFileSync(wasmPath, integrity.artifactBytes["circuit.wasm"]);
+  fs.writeFileSync(zkeyPath, integrity.artifactBytes["circuit.zkey"]);
   let generated;
   try {
-    generated = await withoutWitnessLogs(() =>
-      snarkjs.groth16.fullProve(
-        { secret: parsed.secret, commitment: parsed.commitment },
-        wasmPath,
-        zkeyPath,
-        silentLogger,
-      ),
+    generated = await snarkjs.groth16.fullProve(
+      { secret: parsed.secret, commitment: parsed.commitment },
+      wasmPath,
+      zkeyPath,
+      silentLogger,
     );
   } catch (err) {
     const raw = String(err && err.message ? err.message : "");
@@ -100,21 +81,23 @@ async function proveUnlocked(parsed, root) {
       throw new ProofError("制約を満たさない入力です", "CONSTRAINT");
     }
     throw new ProofError("証明の生成に失敗しました");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
   return toEnvelope(generated.proof, generated.publicSignals, parsed.commitment);
 }
 
-export function prove(input, root = PROJECT_ROOT) {
+export function prove(input, root = PROJECT_ROOT, options = {}) {
   try {
     const parsed = parseWitness(input);
-    return enqueueSnark(() => proveUnlocked(parsed, root));
+    return enqueueProve(() => proveUnlocked(parsed, root, options));
   } catch (err) {
     return Promise.reject(err);
   }
 }
 
-export async function proveToFile(input, outputPath, root = PROJECT_ROOT) {
-  const envelope = await prove(input, root);
+export async function proveToFile(input, outputPath, root = PROJECT_ROOT, options = {}) {
+  const envelope = await prove(input, root, options);
   fs.writeFileSync(outputPath, `${JSON.stringify(envelope, null, 2)}\n`);
   return envelope;
 }

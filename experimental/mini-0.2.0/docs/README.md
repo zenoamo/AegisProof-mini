@@ -230,10 +230,10 @@ npm run integrity
 
 開発用セレモニーをやり直す場合は `npm run build` です。circom `2.2.3` が PATH に無いとき、ビルドは `tools/circom-2.2.3-sha256.json` の公式バイナリを取得して SHA-256 を確認します。ビルドは新しい zkey と verification key と manifest を書くので、下のスナップショットハッシュは変わります。`artifacts/baseline.json` はビルドでは更新しません。
 
-証明と検証のコマンドは次です。秘密の具体値はここに書きません。`commit` は公開 commitment だけを標準出力へ出します。`--secret` はプロセス一覧から見えることがある、と CLI が警告します。入力 JSON はコミットしないでください。
+証明と検証のコマンドは次です。秘密の具体値はここに書きません。`commit` は公開 commitment だけを標準出力へ出します。secret は `--secret-file` から読み、プロセス引数の `--secret` は拒否します。入力 JSON はコミットしないでください。
 
 ```bash
-node src/cli/index.js commit --secret <decimal>
+node src/cli/index.js commit --secret-file secret.txt
 node src/cli/index.js prove --input input.json --output proof.json
 node src/cli/index.js verify --proof proof.json
 node src/cli/index.js integrity
@@ -284,7 +284,7 @@ verification_key.json
 
 ML-DSA-87 は任意の真正性レイヤです。Groth16 の `verify` の一部ではありません。`verify` が成功しても、ML-DSA 署名が付いていることにはなりません。
 
-署名対象は、成果物ハッシュをキー名でソートした JSON の UTF-8 に対する SHA-256 ダイジェストです。署名コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` を呼びます。
+署名対象は `manifest.json` のバイト列の SHA-256 です。署名コンテキストは `aegisproof-mini/manifest-authenticity/v1` です。実装は `@noble/post-quantum` の `ml_dsa87` を呼びます。
 
 ```bash
 node src/cli/index.js sign \
@@ -309,7 +309,7 @@ node src/cli/index.js authenticity \
 - Groth16 の検証は、その verification key の下での検査です。鍵の生成過程を本番水準で信頼できるとはみなせません。検証の数学と、セレモニーへの信頼は別です。
 - 依存パッケージの固定は `package-lock.json` です。manifest の対象に `node_modules` は入っていません。
 - ML-DSA の公開鍵は呼び出し側が渡します。このリポジトリに PKI はありません。
-- `commit --secret` は、秘密がプロセス一覧から見えることがあると標準エラーへ警告します。
+- `commit --secret` は拒否し、secret は `--secret-file` からのみ読みます。
 - 証明生成は witness ファイルを書きません。秘密は `proof.json` のフィールドにしません。
 
 ## 13. Known limitations

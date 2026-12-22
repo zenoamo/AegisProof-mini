@@ -33,7 +33,7 @@ describe("AegisProofMiniStatement", function () {
     const tx = await verifier.verifyAndConsume(pA, pB, pC, pubSignals);
     const receipt = await tx.wait();
     assert.equal(receipt.status, 1);
-    assert.equal(await verifier.usedNullifiers(BigInt(sample.nullifier)), true);
+    assert.equal(await verifier.nullifierUsedBy(owner.address, BigInt(sample.nullifier)), true);
     await assert.rejects(verifier.verifyAndConsume(pA, pB, pC, pubSignals), /nullifier used/);
   });
 
@@ -45,7 +45,28 @@ describe("AegisProofMiniStatement", function () {
       verifier.verifyAndConsume(tampered, fresh.args.pB, fresh.args.pC, fresh.args.pubSignals),
       /invalid proof/,
     );
-    assert.equal(await verifier.usedNullifiers(BigInt(fresh.nullifier)), false);
+    assert.equal(await verifier.nullifierUsedBy(owner.address, BigInt(fresh.nullifier)), false);
+  });
+
+  it("lets a second sender consume the same nullifier", async function () {
+    const [, other] = await ethers.getSigners();
+    const fresh = await createSample({ context: 21n });
+    const first = await verifier.verifyAndConsume(
+      fresh.args.pA,
+      fresh.args.pB,
+      fresh.args.pC,
+      fresh.args.pubSignals,
+    );
+    await first.wait();
+    const second = await verifier.connect(other).verifyAndConsume(
+      fresh.args.pA,
+      fresh.args.pB,
+      fresh.args.pC,
+      fresh.args.pubSignals,
+    );
+    const receipt = await second.wait();
+    assert.equal(receipt.status, 1);
+    assert.equal(await verifier.nullifierUsedBy(other.address, BigInt(fresh.nullifier)), true);
   });
 
   it("rejects a different epoch and an unapproved policy", async function () {

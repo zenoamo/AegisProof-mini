@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -32,9 +32,7 @@ jobs:
         run: npm run sepolia:test
 
       - name: test
-        run: |
-          npm run test:positive
-          node --test --test-force-exit tests/cli/cli.test.js tests/isolation.test.js
+        run: npm test
 
       - name: negative test
         run: npm run test:negative
@@ -52,4 +50,6 @@ jobs:
           node --test --test-force-exit "tests/foundation/**/*.test.js" "tests/protocol/**/*.test.js" "tests/protection/**/*.test.js"
           npm run test:local-tee
           npm run test:mini-0.2.0
+          npm run test:mini-0.2.0:contracts
           npm run test:frozencore
+          node --test --test-force-exit "experimental/generation-checks/tests/**/*.test.js"

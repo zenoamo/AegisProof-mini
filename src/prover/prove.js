@@ -99,6 +99,6 @@ export function prove(input, root = PROJECT_ROOT, options = {}) {
 
 export async function proveToFile(input, outputPath, root = PROJECT_ROOT, options = {}) {
   const envelope = await prove(input, root, options);
-  fs.writeFileSync(outputPath, `${JSON.stringify(envelope, null, 2)}\n`);
+  writeFileExclusiveAtomic(outputPath, `${JSON.stringify(envelope, null, 2)}\n`, 0o600, options.validateOutput);
   return envelope;
 }

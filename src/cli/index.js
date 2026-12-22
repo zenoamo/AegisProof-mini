@@ -489,7 +489,7 @@ function restrictSecretFile(file) {
 function writeJson(file, value) {
   assertSafeOutput(file);
   fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  writeFileExclusiveAtomic(file, `${JSON.stringify(value, null, 2)}\n`, 0o600, assertSafeOutput);
 }
 
 function writeSecretJson(file, value) {

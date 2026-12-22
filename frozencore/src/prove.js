@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as snarkjs from "snarkjs";
-import { sha256File } from "../../src/integrity/hash.js";
+import { sha256Bytes } from "../../src/integrity/hash.js";
+import { readRegularFile } from "../../src/integrity/safe-read.js";
 import { isCanonicalFieldString } from "../../src/field.js";
 import { enqueueProve } from "../../src/snark-runtime.js";
 import { ARTIFACTS, PRODUCTION, PROJECT_ROOT, PUBLIC_SIGNALS, SCHEMA, VERSION } from "./constants.js";
@@ -31,7 +33,9 @@ function artifactPath(name) {
 export function assertArtifacts() {
   const manifestPath = artifactPath("manifest");
   if (!fs.existsSync(manifestPath)) throw new ProofError("FrozenCore の manifest がありません", "ARTIFACT");
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const manifestRead = readRegularFile(manifestPath, 1024 * 1024);
+  if (manifestRead.status !== "ok") throw new ProofError("FrozenCore の manifest を安全に読めません", "ARTIFACT");
+  const manifest = JSON.parse(manifestRead.bytes.toString("utf8"));
   if (manifest.production !== false || manifest.version !== VERSION || manifest.schema !== SCHEMA) {
     throw new ProofError("FrozenCore の manifest がこの版と一致しません", "ARTIFACT");
   }
@@ -44,15 +48,16 @@ export function assertArtifacts() {
   if (manifest.ceremony?.contributors !== 1) {
     throw new ProofError("statement のセレモニー記録が開発用の単一貢献者ではありません", "ARTIFACT");
   }
-  for (const name of ["statement.wasm", "statement.r1cs", "statement.zkey", "statement.vk", "statement.ptau"]) {
-    const filePath = artifactPath(name);
-    if (!fs.existsSync(filePath)) throw new ProofError(`${name} がありません`, "ARTIFACT");
-    const actual = sha256File(filePath);
-    if (actual !== manifest.artifacts[name]) {
-      throw new ProofError(`${name} の SHA-256 が manifest と一致しません`, "ARTIFACT");
+  const limits = { "statement.wasm": 128 * 1024 * 1024, "statement.r1cs": 256 * 1024 * 1024, "statement.zkey": 512 * 1024 * 1024, "statement.vk": 1024 * 1024, "statement.ptau": 512 * 1024 * 1024 };
+  const openedArtifacts = {};
+  for (const name of Object.keys(limits)) {
+    const opened = readRegularFile(artifactPath(name), limits[name]);
+    if (opened.status !== "ok" || sha256Bytes(opened.bytes) !== manifest.artifacts[name]) {
+      throw new ProofError(`${name} が manifest と一致しないか、サイズ上限を超えています`, "ARTIFACT");
     }
+    openedArtifacts[name] = opened.bytes;
   }
-  const vk = JSON.parse(fs.readFileSync(artifactPath("statement.vk"), "utf8"));
+  const vk = JSON.parse(openedArtifacts["statement.vk"].toString("utf8"));
   if (vk.protocol !== "groth16" || vk.curve !== "bn128" || vk.nPublic !== 30 || vk.IC?.length !== 31) {
     throw new ProofError("FrozenCore の検証鍵が 30 公開入力の Groth16 ではありません", "ARTIFACT");
   }
@@ -84,12 +89,36 @@ export async function prove(parts, options = {}) {
   const statement = await statementFromParts(parts);
   const witness = applyOverrides(statement.witness, options.publicOverrides);
   const expected = PUBLIC_SIGNALS.map((name) => witness[name]);
-  const result = await enqueueProve(() => snarkjs.groth16.fullProve(
-    witness,
-    artifactPath("statement.wasm"),
-    artifactPath("statement.zkey"),
-    silentLogger,
-  ));
+  const snapshotDir = fs.mkdtempSync(path.join(os.tmpdir(), "aegis-frozencore-statement-"));
+  const wasmPath = path.join(snapshotDir, "statement.wasm");
+  const zkeyPath = path.join(snapshotDir, "statement.zkey");
+  try {
+    for (const [name, target] of [["statement.wasm", wasmPath], ["statement.zkey", zkeyPath]]) {
+      const opened = readRegularFile(artifactPath(name), name.endsWith(".wasm") ? 128 * 1024 * 1024 : 512 * 1024 * 1024);
+      if (opened.status !== "ok" || sha256Bytes(opened.bytes) !== manifest.artifacts[name]) {
+        throw new ProofError(`${name} が snapshot 時点で manifest と一致しません`, "ARTIFACT");
+      }
+      fs.writeFileSync(target, opened.bytes, { mode: 0o600, flag: "wx" });
+    }
+  } catch (error) {
+    fs.rmSync(snapshotDir, { recursive: true, force: true });
+    throw error;
+  }
+  let taskStarted = false;
+  let result;
+  try {
+    result = await enqueueProve(async () => {
+      taskStarted = true;
+      try {
+        return await snarkjs.groth16.fullProve(witness, wasmPath, zkeyPath, silentLogger);
+      } finally {
+        fs.rmSync(snapshotDir, { recursive: true, force: true });
+      }
+    });
+  } catch (error) {
+    if (!taskStarted) fs.rmSync(snapshotDir, { recursive: true, force: true });
+    throw error;
+  }
   const publicSignals = result.publicSignals.map((value) => {
     const text = typeof value === "bigint" ? value.toString() : String(value);
     if (!isCanonicalFieldString(text)) throw new ProofError("公開信号の形式が不正です", "SCHEMA");
